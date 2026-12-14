@@ -2,6 +2,8 @@
 
 Panel web untuk:
 1. **Riset produk affiliate**: berapa yang terjual per hari, tren naik/turun, komisi, jumlah kreator, dan apakah penjualnya pasang iklan. Skor rekomendasi 0–100.
+   - **Radar Iklan**: memindai iklan yang sedang tayang di TikTok Indonesia (TikTok Creative Center) dan menandai produk mana yang sedang diiklankan penjualnya.
+   - **Rekomendasi**: laporan peringkat produk lengkap dengan keputusan (Layak / Pertimbangkan / Kurang layak), alasan, risiko, pertumbuhan %, dan komisi per penjualan. Data diperbarui otomatis tiap hari.
 2. **Antrean video**: upload banyak video materi dari penjual, tautkan ke produknya, lalu jadwalkan otomatis merata ke beberapa akun dan jam posting.
 3. **Upload otomatis ke TikTok** lewat API resmi (Content Posting API), plus notifikasi Telegram berisi produk yang harus dipasang di keranjang kuning.
 
@@ -37,7 +39,8 @@ Panel web untuk:
 1. Daftar di https://apify.com, lalu ambil token di Settings → Integrations.
 2. Pilih actor TikTok Shop yang mendukung **Indonesia**. Isi nama actor dan contoh input JSON-nya di Pengaturan (pakai `{keyword}` untuk kata kunci).
 3. Di menu Riset Produk, cari kata kunci. Tekan **Perbarui semua data** setiap hari (atau minimal 2 kali dengan jeda ≥12 jam) agar penjualan per hari dan tren mulai terhitung.
-4. **Cek iklan**: kalau scraper memberi kolom iklan, status terisi otomatis. Kalau tidak, buka halaman produk → tombol cek → tandai "Pakai iklan"/"Tanpa iklan".
+4. **Radar Iklan**: isi actor Creative Center (mis. `lergassy~tiktok-top-ads-scraper`) dan sesuaikan input JSON-nya (negara `ID`). Tekan **Pindai iklan**. Iklan dicocokkan ke produk lewat link iklan, nama toko, dan kata pada judul. Iklan yang belum cocok punya tombol **Cari produknya**.
+5. **Cek iklan manual**: kalau scraper memberi kolom iklan, status terisi otomatis. Kalau tidak, buka halaman produk → tombol cek → tandai "Pakai iklan"/"Tanpa iklan".
 
 ## Alur harian
 1. Ambil video materi dari Affiliate Center (produk → materi/konten) dan simpan ke HP/PC.

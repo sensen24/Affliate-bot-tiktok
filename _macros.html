@@ -5,8 +5,9 @@
 {%- endmacro %}
 
 {% macro iklan(p) -%}
+{%- if p.a and p.a.ads_active -%}<span class="live">Sedang iklan{% if p.ad_count %} ×{{ p.ad_count }}{% endif %}</span>{%- else -%}
 {%- set t = {'ya':'Pakai iklan','tidak':'Tanpa iklan','belum':'Belum dicek'} -%}
-<span class="badge ad-{{ p.ad_status or 'belum' }}">{{ t[p.ad_status or 'belum'] }}{% if p.ad_source == 'otomatis' %} · auto{% endif %}</span>
+<span class="badge ad-{{ p.ad_status or 'belum' }}">{{ t[p.ad_status or 'belum'] }}{% if p.ad_source == 'otomatis' %} · auto{% endif %}</span>{%- endif -%}
 {%- endmacro %}
 
 {% macro score(n) -%}

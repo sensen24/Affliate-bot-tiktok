@@ -192,8 +192,39 @@ def _poll_status():
             notify(f"❌ TikTok menolak video #{job['id']} (@{job['username']}): {reason}")
 
 
+def auto_refresh():
+    """Sekali sehari: perbarui data semua kata kunci produk + radar iklan."""
+    import research
+    if db.get_setting("auto_refresh") != "1" or not db.get_setting("apify_token"):
+        return
+    now = datetime.now(TZ)
+    h, m = _hm(db.get_setting("auto_refresh_time") or "06:00")
+    if (now.hour, now.minute) < (h, m) or db.get_setting("last_auto_refresh") == now.date().isoformat():
+        return
+    db.set_setting("last_auto_refresh", now.date().isoformat())
+    with db.db() as c:
+        kws = [r[0] for r in c.execute(
+            "SELECT DISTINCT keyword FROM products WHERE keyword IS NOT NULL AND keyword<>'manual'")]
+    done = 0
+    for kw in kws:
+        try:
+            done += research.search(kw)
+        except Exception as e:
+            db.log("error", f"Auto refresh '{kw}': {e}")
+    ads = 0
+    try:
+        ads = research.search_ads("")
+    except Exception as e:
+        db.log("error", f"Auto refresh iklan: {e}")
+    notify(f"📊 Data harian diperbarui: {done} produk, {ads} iklan aktif.\nCek halaman Rekomendasi untuk produk yang naik.")
+
+
 def _loop():
     while True:
+        try:
+            auto_refresh()
+        except Exception as e:
+            db.log("error", f"Auto refresh: {e}")
         try:
             while _process_due():
                 pass

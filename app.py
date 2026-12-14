@@ -127,7 +127,8 @@ def dashboard():
     }
     return render_template("dashboard.html", counts=counts, today_jobs=today_jobs, inbox=inbox,
                            accounts=accounts, logs=logs, capacity=capacity, setup=setup,
-                           n_products=n_products, mode=db.get_setting("post_mode"))
+                           n_products=n_products, mode=db.get_setting("post_mode"),
+                           top=_product_rows(sort="score")[:6])
 
 
 # ---------- Riset produk ----------
@@ -231,6 +232,101 @@ def products_add():
     return redirect(url_for("products"))
 
 
+# ---------- Radar iklan ----------
+
+@app.route("/iklan")
+@login_required
+def ads():
+    show = request.args.get("show", "")
+    q = request.args.get("q", "").strip()
+    where, args = ["1=1"], []
+    if show == "cocok":
+        where.append("a.product_ref IS NOT NULL")
+    elif show == "belum":
+        where.append("a.product_ref IS NULL")
+    if q:
+        where.append("(a.title LIKE ? OR a.brand LIKE ? OR a.keyword LIKE ?)")
+        args += [f"%{q}%"] * 3
+    with db.db() as c:
+        rows = c.execute(f"""SELECT a.*, p.name AS pname, p.id AS pid FROM ads a
+                             LEFT JOIN products p ON p.id=a.product_ref WHERE {' AND '.join(where)}
+                             ORDER BY a.last_seen DESC, COALESCE(a.ctr, 999), a.likes DESC LIMIT 300""",
+                         args).fetchall()
+        stats = c.execute("""SELECT COUNT(*) n, SUM(product_ref IS NOT NULL) m,
+                             COUNT(DISTINCT brand) b FROM ads""").fetchone()
+    advertised = _product_rows("ad_status='ya'", (), "score")
+    return render_template("ads.html", ads=rows, stats=stats, show=show, q=q, advertised=advertised,
+                           has_apify=bool(db.get_setting("apify_token")))
+
+
+@app.route("/iklan/cari", methods=["POST"])
+@login_required
+def ads_search():
+    kw = request.form.get("keyword", "").strip()
+    try:
+        n = research.search_ads(kw)
+        flash(f"{n} iklan aktif ditemukan{(' untuk ' + repr(kw)) if kw else ''}. Produk yang cocok sudah ditandai.", "ok")
+    except research.ResearchError as e:
+        flash(str(e), "error")
+    return redirect(url_for("ads", q=kw))
+
+
+@app.route("/iklan/<int:aid>/cari-produk", methods=["POST"])
+@login_required
+def ad_find_product(aid):
+    """Cari produk TikTok Shop berdasarkan merek iklan, lalu cocokkan."""
+    with db.db() as c:
+        ad = c.execute("SELECT * FROM ads WHERE id=?", (aid,)).fetchone()
+    if not ad:
+        abort(404)
+    kw = (ad["brand"] or ad["title"] or "")[:60]
+    try:
+        n = research.search(kw)
+        with db.db() as c:
+            ad2 = c.execute("SELECT product_ref FROM ads WHERE id=?", (aid,)).fetchone()
+        flash(f"{n} produk '{kw}' diambil." + (" Iklan berhasil dicocokkan ke produk." if ad2["product_ref"]
+              else " Belum ada yang cocok otomatis — pilih manual di halaman ini."), "ok")
+    except research.ResearchError as e:
+        flash(str(e), "error")
+    return redirect(url_for("ads", q=ad["brand"] or ""))
+
+
+@app.route("/iklan/<int:aid>/tautkan", methods=["POST"])
+@login_required
+def ad_link(aid):
+    pid = request.form.get("product_ref") or None
+    with db.db() as c:
+        c.execute("UPDATE ads SET product_ref=?, match_reason=? WHERE id=?",
+                  (pid, "ditautkan manual" if pid else None, aid))
+    research.relink_ads()
+    flash("Tautan iklan diperbarui.", "ok")
+    return redirect(request.referrer or url_for("ads"))
+
+
+# ---------- Rekomendasi ----------
+
+@app.route("/rekomendasi")
+@login_required
+def recommend():
+    f = request.args.get("f", "")
+    rows = _product_rows(sort="score")
+    if f == "iklan":
+        rows = [p for p in rows if p["a"]["ads_active"]]
+    elif f == "naik":
+        rows = [p for p in rows if p["a"]["trend"] == "naik"]
+    elif f == "layak":
+        rows = [p for p in rows if p["a"]["verdict"] == "Layak dipromosikan"]
+    allrows = _product_rows(sort="score")
+    summary = {
+        "total": len(allrows),
+        "layak": sum(p["a"]["verdict"] == "Layak dipromosikan" for p in allrows),
+        "naik": sum(p["a"]["trend"] == "naik" for p in allrows),
+        "iklan": sum(p["a"]["ads_active"] for p in allrows),
+    }
+    return render_template("recommend.html", products=rows[:60], f=f, summary=summary,
+                           last=db.get_setting("last_auto_refresh"))
+
+
 @app.route("/produk/<int:pid>")
 @login_required
 def product_detail(pid):
@@ -241,7 +337,9 @@ def product_detail(pid):
     with db.db() as c:
         vids = c.execute("""SELECT v.*, a.username FROM videos v LEFT JOIN accounts a ON a.id=v.account_id
                             WHERE product_ref=? ORDER BY v.id DESC""", (pid,)).fetchall()
-    return render_template("product_detail.html", p=p, videos=vids, links=research.ad_check_links(p))
+        ads_rows = c.execute("SELECT * FROM ads WHERE product_ref=? ORDER BY last_seen DESC", (pid,)).fetchall()
+    return render_template("product_detail.html", p=p, videos=vids, links=research.ad_check_links(p),
+                           ads=ads_rows)
 
 
 @app.route("/produk/<int:pid>/ubah", methods=["POST"])
@@ -449,7 +547,8 @@ def account_update(aid):
 
 # ---------- Pengaturan ----------
 
-SETTING_KEYS = ["apify_token", "apify_actor", "apify_input", "tiktok_client_key", "tiktok_client_secret",
+SETTING_KEYS = ["apify_token", "apify_actor", "apify_input", "apify_ads_actor", "apify_ads_input",
+                "auto_refresh", "auto_refresh_time", "tiktok_client_key", "tiktok_client_secret",
                 "base_url", "post_mode", "default_daily_limit", "window_start", "window_end",
                 "min_gap_minutes", "delete_after_upload", "telegram_bot_token", "telegram_chat_id",
                 "hot_threshold", "good_threshold"]
@@ -461,10 +560,10 @@ SECRET_KEYS = {"apify_token", "tiktok_client_secret", "telegram_bot_token"}
 def settings():
     if request.method == "POST":
         for k in SETTING_KEYS:
-            if k not in request.form and k != "delete_after_upload":
+            if k not in request.form and k not in ("delete_after_upload", "auto_refresh"):
                 continue
             v = request.form.get(k, "").strip()
-            if k == "delete_after_upload":
+            if k in ("delete_after_upload", "auto_refresh"):
                 v = "1" if request.form.get(k) else "0"
             if k in SECRET_KEYS and v == "••••••••":
                 continue

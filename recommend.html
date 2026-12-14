@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "_macros.html" import score, spark %}
+{% block title %}Rekomendasi{% endblock %}
+{% block body %}
+<div class="top">
+  <div>
+    <h1>Rekomendasi Produk Affiliate</h1>
+    <p>Diurutkan dari skor tertinggi: penjualan harian, kenaikan tren, iklan penjual, komisi, rating, dan persaingan kreator.{% if last %} Data otomatis terakhir: {{ last }}.{% endif %}</p>
+  </div>
+  <a class="btn" href="{{ url_for('ads') }}">Lihat Radar Iklan →</a>
+</div>
+
+<div class="grid g4">
+  <a class="card stat hl" href="{{ url_for('recommend', f='layak') }}" style="text-decoration:none"><div class="k">Layak dipromosikan</div><div class="v">{{ summary.layak }}</div><div class="s">dari {{ summary.total }} produk dipantau</div></a>
+  <a class="card stat" href="{{ url_for('recommend', f='naik') }}" style="text-decoration:none"><div class="k">Sedang naik</div><div class="v up">{{ summary.naik }}</div><div class="s">penjualan per hari meningkat</div></a>
+  <a class="card stat" href="{{ url_for('recommend', f='iklan') }}" style="text-decoration:none"><div class="k">Penjual pasang iklan</div><div class="v" style="color:#c2510f">{{ summary.iklan }}</div><div class="s">terdeteksi 14 hari terakhir</div></a>
+  <a class="card stat" href="{{ url_for('recommend') }}" style="text-decoration:none"><div class="k">Semua</div><div class="v">{{ summary.total }}</div><div class="s">produk di database</div></a>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <div class="card-h">
+    <div class="tabs">
+      {% for val, lab in [('', 'Semua'), ('layak', 'Layak dipromosikan'), ('naik', '📈 Sedang naik'), ('iklan', '📣 Penjual pasang iklan')] %}
+      <a class="chip {{ 'on' if f == val }}" href="{{ url_for('recommend', f=val) }}">{{ lab }}</a>{% endfor %}
+    </div>
+    <small>{{ products|length }} produk</small>
+  </div>
+  {% for p in products %}
+  {% set a = p.a %}
+  <div class="rec">
+    <div class="hide-m"><div class="rank">#{{ loop.index }}</div>{{ score(a.score) }}</div>
+    <div style="min-width:0">
+      <div class="row" style="gap:8px">
+        <span class="verdict {{ 'v-layak' if a.verdict.startswith('Layak') else 'v-pertimbangkan' if a.verdict.startswith('Pert') else 'v-kurang' }}">{{ a.verdict }}</span>
+        {% if a.ads_active %}<span class="live">Sedang iklan{% if p.ad_count %} · {{ p.ad_count }} materi{% endif %}</span>{% endif %}
+        {% if a.trend == 'naik' %}<span class="badge good">📈 Naik {{ '%.0f'|format(a.growth) }}%</span>{% elif a.trend == 'turun' %}<span class="badge low">📉 Turun</span>{% endif %}
+        <span class="badge {{ {'Sangat laku':'hot','Laku':'good','Sedang':'mid','Sepi':'low'}[a.label.rstrip('*')] }}">{{ a.label }}</span>
+        <span class="hide-m" style="margin-left:auto"></span>
+      </div>
+      <h3><a class="prod-name" href="{{ url_for('product_detail', pid=p.id) }}"><span class="muted show-m">#{{ loop.index }} </span>{{ p.name }}</a></h3>
+      <small>{{ p.shop_name or 'Toko tidak diketahui' }} · skor {{ a.score }}/100</small>
+      <ul>
+        {% for x in a.plus %}<li class="p">{{ x }}</li>{% endfor %}
+        {% for x in a.minus %}<li class="m">{{ x }}</li>{% endfor %}
+      </ul>
+    </div>
+    <div class="stack">
+      <div class="kv">
+        <span>Terjual/hari</span><b>{{ angka(a.per_day) if a.per_day is not none else '–' }}</b>
+        <span>Total terjual</span><b>{{ angka(p.sold) }}</b>
+        <span>Harga</span><b>{{ rupiah(p.price) }}</b>
+        <span>Komisi</span><b>{{ ('%.0f'|format(p.commission) ~ '%') if p.commission is not none else '–' }}</b>
+        <span>Komisi/penjualan</span><b>{{ rupiah(a.per_sale) }}</b>
+        <span>Kreator</span><b>{{ angka(p.creators) }}</b>
+        <span>Tren</span><b>{{ spark(p) }}</b>
+      </div>
+      <a class="btn pri sm" href="{{ url_for('videos', product=p.id) }}">+ Buat antrean video</a>
+    </div>
+  </div>
+  {% else %}
+  <div class="empty">Belum ada produk untuk filter ini. Cari produk di <a href="{{ url_for('products') }}">Riset Produk</a> atau jalankan <a href="{{ url_for('ads') }}">Radar Iklan</a>.</div>
+  {% endfor %}
+</div>
+
+<details class="card" style="margin-top:16px">
+  <summary class="card-b">Cara skor dihitung</summary>
+  <div class="card-b" style="padding-top:0;color:var(--ink-2);font-size:13.5px">
+    <p>Penjualan per hari (maks 35) · pertumbuhan tren (−8 s/d +12) · komisi (maks 15) · rating (maks 12) · jumlah ulasan (maks 6) · persaingan kreator (maks 8) · penjual sedang iklan (+10) · harga Rp25rb–250rb (+4).</p>
+    <p style="margin-bottom:0">≥65 = <b>Layak dipromosikan</b>, 45–64 = <b>Pertimbangkan</b>, &lt;45 = <b>Kurang layak</b>. Produk yang dipasangi iklan oleh penjualnya mendapat nilai tambah karena penjual sudah membuktikan produknya menghasilkan, dan traffic iklan ikut membuat penonton video affiliate mengenali produknya.</p>
+  </div>
+</details>
+{% endblock %}

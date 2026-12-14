@@ -31,6 +31,22 @@
   <div class="card stat"><div class="k">Gagal</div><div class="v" style="color:{{ 'var(--bad)' if counts.get('gagal') else 'inherit' }}">{{ counts.get('gagal', 0) }}</div><div class="s">{{ n_products }} produk di riset</div></div>
 </div>
 
+{% if top %}
+<div class="card" style="margin-top:16px">
+  <div class="card-h"><h2>🔥 Produk paling layak saat ini</h2><a class="btn sm" href="{{ url_for('recommend') }}">Lihat laporan lengkap →</a></div>
+  <div class="hscroll">
+    {% for p in top %}
+    <a class="mini" href="{{ url_for('product_detail', pid=p.id) }}">
+      <div class="row" style="justify-content:space-between"><span class="score" style="--p:{{ p.a.score }}"><span>{{ p.a.score }}</span></span>{% if p.a.ads_active %}<span class="live">Iklan</span>{% elif p.a.trend == 'naik' %}<span class="badge good">📈 Naik</span>{% endif %}</div>
+      <b class="ellipsis">{{ p.name }}</b>
+      <small>{{ p.a.verdict }}</small>
+      <small>{{ (p.a.plus[0] if p.a.plus else '') }}</small>
+    </a>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
 <div class="grid g2" style="margin-top:16px">
   <div class="card">
     <div class="card-h"><h2>Jadwal hari ini</h2><small>{{ today_jobs|length }} video</small></div>

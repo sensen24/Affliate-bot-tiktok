@@ -24,6 +24,19 @@
   <div class="card stat"><div class="k">Komisi</div><div class="v">{{ ('%.0f'|format(p.commission) ~ '%') if p.commission is not none else '–' }}</div><div class="s">{{ angka(p.creators) }} kreator ikut promosi</div></div>
 </div>
 
+<div class="card" style="margin-top:16px">
+  <div class="card-h"><h2>Analisis</h2><span class="verdict {{ 'v-layak' if p.a.verdict.startswith('Layak') else 'v-pertimbangkan' if p.a.verdict.startswith('Pert') else 'v-kurang' }}">{{ p.a.verdict }}</span></div>
+  <div class="card-b rec" style="grid-template-columns:1fr 1fr;padding:18px;border:0">
+    <div><b>Kelebihan</b><ul>{% for x in p.a.plus %}<li class="p">{{ x }}</li>{% else %}<li class="muted">–</li>{% endfor %}</ul></div>
+    <div><b>Risiko</b><ul>{% for x in p.a.minus %}<li class="m">{{ x }}</li>{% else %}<li class="muted">Tidak ada catatan risiko</li>{% endfor %}</ul></div>
+  </div>
+  <div class="card-b" style="padding-top:0"><div class="row" style="gap:18px">
+    <small>Komisi per penjualan: <b>{{ rupiah(p.a.per_sale) }}</b></small>
+    <small>Pertumbuhan: <b class="{{ 'up' if (p.a.growth or 0) > 0 else 'down' if (p.a.growth or 0) < 0 }}">{{ ('%+.0f'|format(p.a.growth) ~ '%') if p.a.growth is not none else 'butuh ≥3 data' }}</b></small>
+    <small>Iklan terakhir terlihat: <b>{{ local(p.ad_last_seen, '%d %b %Y') if p.ad_last_seen else '–' }}</b></small>
+  </div></div>
+</div>
+
 <div class="grid g2" style="margin-top:16px">
   <div class="card">
     <div class="card-h"><h2>Riwayat penjualan</h2><small>{{ p.history|length }} data</small></div>
@@ -52,7 +65,7 @@
     <div class="card">
       <div class="card-h"><h2>Iklan penjual</h2>{{ iklan(p) }}</div>
       <div class="card-b">
-        <p style="margin:0 0 12px;color:var(--ink-2);font-size:13.5px">TikTok tidak membuka data iklan toko Indonesia lewat API. Status <b>auto</b> muncul kalau scraper Apify memberi sinyal iklan. Kalau tidak ada, cek cepat di bawah: cari video produk ini, lalu lihat apakah ada label <b>Bersponsor</b>/<b>Iklan</b>.</p>
+        <p style="margin:0 0 12px;color:var(--ink-2);font-size:13.5px">Status otomatis berasal dari <a href="{{ url_for('ads') }}">Radar Iklan</a> (TikTok Creative Center). Creative Center hanya memuat iklan berperforma tinggi, jadi kalau belum terdeteksi, cek cepat di bawah dan cari label <b>Bersponsor</b>.</p>
         <div class="stack" style="--gap:8px">
           {% for label, url in links.items() %}<a class="btn" style="width:100%;justify-content:space-between" href="{{ url }}" target="_blank" rel="noopener">{{ label }} <span>↗</span></a>{% endfor %}
         </div>
@@ -77,6 +90,24 @@
     </div>
   </div>
 </div>
+
+{% if ads %}
+<div class="card" style="margin-top:16px">
+  <div class="card-h"><h2>📣 Iklan penjual yang terdeteksi</h2><small>{{ ads|length }} materi iklan</small></div>
+  <div class="adgrid">
+    {% for a in ads %}
+    <div class="ad">
+      <div class="cv">{% if a.cover %}<img src="{{ a.cover }}" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" alt="">{% else %}<span>▶</span>{% endif %}
+        {% if a.ctr is not none %}<span class="badge hot tag">CTR Top {{ '%.0f'|format(a.ctr) }}%</span>{% endif %}</div>
+      <div class="bd"><div class="ttl">{{ a.title }}</div><small>❤ {{ angka(a.likes) }} · {{ local(a.last_seen, '%d %b') }}</small><small class="muted">{{ a.match_reason }}</small>
+        {% if a.video %}<a class="btn sm ghost" href="{{ a.video }}" target="_blank" rel="noopener">Tonton iklan ↗ (ide hook)</a>{% endif %}
+        <form method="post" action="{{ url_for('ad_link', aid=a.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm ghost danger" name="product_ref" value="">Bukan produk ini</button></form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
 
 <div class="card" style="margin-top:16px">
   <div class="card-h"><h2>Video untuk produk ini</h2><small>{{ videos|length }}</small></div>

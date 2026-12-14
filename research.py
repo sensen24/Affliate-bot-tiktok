@@ -93,22 +93,24 @@ def normalize(item):
     return out
 
 
-def run_apify(keyword):
+def _apify(actor_key, input_key, keyword):
     token = db.get_setting("apify_token")
-    actor = db.get_setting("apify_actor").replace("/", "~")
+    actor = db.get_setting(actor_key).replace("/", "~")
     if not token:
         raise ResearchError("Token Apify belum diisi di Pengaturan.")
-    template = db.get_setting("apify_input")
+    template = db.get_setting(input_key)
     try:
-        body = json.loads(template.replace("{keyword}", keyword.replace('"', "'")))
+        body = json.loads(template.replace("{keyword}", (keyword or "").replace('"', "'")))
     except ValueError:
-        raise ResearchError("Format 'Input Apify' di Pengaturan bukan JSON yang valid.")
+        raise ResearchError("Format input Apify di Pengaturan bukan JSON yang valid.")
+    if not keyword:  # kata kunci kosong = ambil semua iklan teratas
+        body = {k: v for k, v in body.items() if v != ""}
     url = (f"https://api.apify.com/v2/acts/{urllib.parse.quote(actor)}/run-sync-get-dataset-items"
-           f"?token={urllib.parse.quote(token)}&timeout=240")
+           f"?token={urllib.parse.quote(token)}&timeout=280")
     req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
                                  headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=300) as r:
+        with urllib.request.urlopen(req, timeout=320) as r:
             items = json.loads(r.read().decode() or "[]")
     except urllib.error.HTTPError as e:
         raise ResearchError(f"Apify error {e.code}: {e.read().decode(errors='ignore')[:300]}")
@@ -117,6 +119,10 @@ def run_apify(keyword):
     if isinstance(items, dict):
         items = items.get("items") or items.get("data") or []
     return items
+
+
+def run_apify(keyword):
+    return _apify("apify_actor", "apify_input", keyword)
 
 
 def save_items(items, keyword):
@@ -168,71 +174,242 @@ def save_items(items, keyword):
 def search(keyword):
     items = run_apify(keyword)
     n = save_items(items, keyword)
+    relink_ads()
     db.log("info", f"Riset '{keyword}': {n} produk disimpan dari {len(items)} hasil Apify")
+    return n
+
+
+# ---------- Radar iklan (TikTok Creative Center) ----------
+
+AD_FIELDS = {
+    "ad_id": ["ad_id", "adId", "id", "material_id", "materialId", "video_id"],
+    "title": ["ad_title", "adTitle", "title", "ad_text", "adText", "caption", "text", "description"],
+    "brand": ["brand_name", "brandName", "brand", "advertiser", "advertiser_name", "advertiserName"],
+    "landing": ["landing_page", "landingPage", "landing_page_url", "landingPageUrl", "url_landing", "destination_url"],
+    "video": ["video_url", "videoUrl", "video", "mp4", "video_info"],
+    "cover": ["cover", "cover_url", "coverUrl", "thumbnail", "image"],
+    "likes": ["likes", "like", "like_count", "likeCount", "digg_count"],
+    "ctr": ["ctrTopPercent", "ctr_top_percent", "ctr", "ctr_rank", "ctrPercentile"],
+    "budget": ["budget", "budget_level", "budgetLevel", "cost_level"],
+    "industry": ["industry", "industry_name", "industryName", "industry_key"],
+    "objective": ["objective", "objective_key", "campaign_objective", "objectiveName"],
+}
+
+STOP = {"official", "store", "shop", "toko", "original", "ori", "murah", "promo", "the", "dan", "untuk",
+        "with", "and", "for", "new", "baru", "free", "gratis", "best", "terbaik", "premium", "indonesia",
+        "produk", "beli", "diskon", "sale", "ready", "stock", "stok", "mall", "tiktok", "pcs", "isi"}
+
+
+def _tokens(text):
+    return {t for t in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(t) >= 4 and t not in STOP}
+
+
+def normalize_ad(item):
+    out = {k: _dig(item, keys) for k, keys in AD_FIELDS.items()}
+    for k in ("video", "cover"):
+        v = out[k]
+        if isinstance(v, dict):
+            v = v.get("url") or v.get("video_url") or next((x for x in v.values() if isinstance(x, str)), None)
+        if isinstance(v, list):
+            v = v[0] if v else None
+        out[k] = v
+    if isinstance(out["industry"], dict):
+        out["industry"] = out["industry"].get("label") or out["industry"].get("value")
+    n = _num(out["likes"])
+    out["likes"] = int(n) if n is not None else None
+    out["ctr"] = _num(out["ctr"]) if not isinstance(out["ctr"], (int, float)) else out["ctr"]
+    if out["ctr"] is not None and 0 < out["ctr"] < 1:
+        out["ctr"] *= 100
+    if out["budget"] is not None:
+        out["budget"] = str(out["budget"])
+    if not out["ad_id"]:
+        out["ad_id"] = (out["video"] or out["title"] or "")[:200]
+    out["ad_id"] = str(out["ad_id"])
+    return out
+
+
+def match_ad(ad, products):
+    """Cari produk yang paling mungkin diiklankan. Kembalikan (product_id, alasan)."""
+    text = " ".join(str(ad.get(k) or "") for k in ("title", "brand", "landing")).lower()
+    ad_tokens = _tokens(text)
+    best, best_score, reason = None, 0, None
+    for p in products:
+        score, why = 0, None
+        if p["product_id"] and len(p["product_id"]) >= 10 and p["product_id"] in (ad.get("landing") or ""):
+            score, why = 100, "link iklan langsung ke produk ini"
+        else:
+            shop = re.sub(r"[^a-z0-9 ]", "", (p["shop_name"] or "").lower())
+            shop = " ".join(w for w in shop.split() if w not in STOP)
+            if len(shop) >= 4 and shop in text:
+                score, why = 60, f"pengiklan = toko '{p['shop_name']}'"
+            common = _tokens(p["name"]) & ad_tokens
+            if len(common) >= 2 and 20 + len(common) * 8 > score:
+                score, why = 20 + len(common) * 8, "kata produk cocok: " + ", ".join(sorted(common)[:4])
+        if score > best_score:
+            best, best_score, reason = p, score, why
+    if best and best_score >= 36:
+        return best["id"], reason
+    return None, None
+
+
+def save_ads(items, keyword):
+    with db.db() as c:
+        products = [dict(r) for r in c.execute("SELECT id, product_id, name, shop_name FROM products")]
+    saved = 0
+    for raw in items:
+        if not isinstance(raw, dict):
+            continue
+        ad = normalize_ad(raw)
+        if not (ad["title"] or ad["brand"]):
+            continue
+        ref, why = match_ad(ad, products)
+        with db.db() as c:
+            c.execute(
+                """INSERT INTO ads(ad_id, title, brand, landing, video, cover, likes, ctr, budget, industry,
+                       objective, keyword, product_ref, match_reason, raw)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(ad_id) DO UPDATE SET title=excluded.title, brand=excluded.brand,
+                       likes=COALESCE(excluded.likes, ads.likes), ctr=COALESCE(excluded.ctr, ads.ctr),
+                       budget=COALESCE(excluded.budget, ads.budget),
+                       product_ref=COALESCE(excluded.product_ref, ads.product_ref),
+                       match_reason=COALESCE(excluded.match_reason, ads.match_reason),
+                       last_seen=CURRENT_TIMESTAMP""",
+                (ad["ad_id"], ad["title"], ad["brand"], ad["landing"], ad["video"], ad["cover"], ad["likes"],
+                 ad["ctr"], ad["budget"], ad["industry"], ad["objective"], keyword or "semua", ref, why,
+                 json.dumps(raw)[:20000]))
+        saved += 1
+    relink_ads()
+    return saved
+
+
+def relink_ads():
+    """Cocokkan ulang iklan yang belum punya produk, lalu tandai produk yang sedang diiklankan."""
+    with db.db() as c:
+        products = [dict(r) for r in c.execute("SELECT id, product_id, name, shop_name FROM products")]
+        for ad in [dict(r) for r in c.execute("SELECT * FROM ads WHERE product_ref IS NULL")]:
+            ref, why = match_ad(ad, products)
+            if ref:
+                c.execute("UPDATE ads SET product_ref=?, match_reason=? WHERE id=?", (ref, why, ad["id"]))
+        c.execute("""UPDATE products SET
+                ad_count=(SELECT COUNT(*) FROM ads WHERE ads.product_ref=products.id),
+                ad_last_seen=(SELECT MAX(last_seen) FROM ads WHERE ads.product_ref=products.id)""")
+        c.execute("""UPDATE products SET ad_status='ya', ad_source='otomatis'
+                     WHERE ad_count>0 AND COALESCE(ad_source,'')<>'manual'""")
+
+
+def search_ads(keyword=""):
+    items = _apify("apify_ads_actor", "apify_ads_input", keyword)
+    n = save_ads(items, keyword)
+    db.log("info", f"Radar iklan '{keyword or 'semua'}': {n} iklan dari {len(items)} hasil")
     return n
 
 
 # ---------- Analisis ----------
 
 def _parse(ts):
-    dt = datetime.fromisoformat(ts.replace(" ", "T"))
+    dt = datetime.fromisoformat(str(ts).replace(" ", "T"))
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+def _rate(a, b):
+    d = (_parse(b["taken_at"]) - _parse(a["taken_at"])).total_seconds() / 86400
+    return (b["sold"] - a["sold"]) / d if d >= 0.2 else None
+
+
 def analyze(product, snapshots):
-    """Hitung penjualan per hari dari selisih snapshot, lalu beri label."""
+    """Nilai produk: penjualan/hari, pertumbuhan, iklan, komisi, persaingan -> skor & keputusan."""
+    import math
     hot = float(db.get_setting("hot_threshold") or 100)
     good = float(db.get_setting("good_threshold") or 20)
-    per_day, trend = None, None
     snaps = [s for s in snapshots if s["sold"] is not None]
+    per_day = trend = growth = None
     if len(snaps) >= 2:
-        first, last = snaps[0], snaps[-1]
-        days = (_parse(last["taken_at"]) - _parse(first["taken_at"])).total_seconds() / 86400
-        if days >= 0.5:
-            per_day = max(0, (last["sold"] - first["sold"]) / days)
-        if len(snaps) >= 3:
-            mid = snaps[len(snaps) // 2]
-            d1 = (_parse(mid["taken_at"]) - _parse(first["taken_at"])).total_seconds() / 86400
-            d2 = (_parse(last["taken_at"]) - _parse(mid["taken_at"])).total_seconds() / 86400
-            if d1 > 0.2 and d2 > 0.2:
-                r1 = (mid["sold"] - first["sold"]) / d1
-                r2 = (last["sold"] - mid["sold"]) / d2
-                trend = "naik" if r2 > r1 * 1.15 else "turun" if r2 < r1 * 0.85 else "stabil"
+        r = _rate(snaps[0], snaps[-1])
+        if r is not None and (_parse(snaps[-1]["taken_at"]) - _parse(snaps[0]["taken_at"])).days >= 0 \
+                and (_parse(snaps[-1]["taken_at"]) - _parse(snaps[0]["taken_at"])).total_seconds() >= 43200:
+            per_day = max(0.0, r)
+    if len(snaps) >= 3:
+        mid = snaps[len(snaps) // 2]
+        r1, r2 = _rate(snaps[0], mid), _rate(mid, snaps[-1])
+        if r1 is not None and r2 is not None:
+            growth = ((r2 - r1) / r1 * 100) if r1 > 0 else (100.0 if r2 > 0 else 0.0)
+            trend = "naik" if growth > 15 else "turun" if growth < -15 else "stabil"
 
-    sold = product["sold"] or 0
+    sold = product.get("sold") or 0
     if per_day is not None:
-        basis = per_day
-        if basis >= hot:
-            label = "Sangat laku"
-        elif basis >= good:
-            label = "Laku"
-        elif basis >= 3:
-            label = "Sedang"
-        else:
-            label = "Sepi"
+        label = ("Sangat laku" if per_day >= hot else "Laku" if per_day >= good
+                 else "Sedang" if per_day >= 3 else "Sepi")
     else:
-        # belum ada riwayat: pakai total terjual sebagai perkiraan kasar
         label = ("Sangat laku" if sold >= 10000 else "Laku" if sold >= 1000
-                 else "Sedang" if sold >= 100 else "Sepi")
-        label += "*"
+                 else "Sedang" if sold >= 100 else "Sepi") + "*"
 
-    # skor 0-100 untuk mengurutkan rekomendasi
-    import math
+    last_ad = product.get("ad_last_seen")
+    ads_active = bool(last_ad) and (datetime.now(timezone.utc) - _parse(last_ad)).days <= 14
+    if product.get("ad_status") == "ya" and product.get("ad_source") == "manual":
+        ads_active = True
+    price = product.get("price") or 0
+    comm = product.get("commission")
+    rating = product.get("rating")
+    reviews = product.get("reviews") or 0
+    creators = product.get("creators")
+
+    # --- skor 0-100 ---
     score = 0.0
-    score += min(40, (math.log10(per_day + 1) / math.log10(hot + 1)) * 40) if per_day is not None \
-        else min(30, math.log10(sold + 1) / 5 * 30)
-    score += min(20, (product["commission"] or 0) * 1.3)
-    score += ((product["rating"] or 0) / 5) * 15
-    score += min(10, math.log10((product["reviews"] or 0) + 1) * 3)
-    creators = product["creators"]
-    if creators is not None:  # sedikit pesaing = peluang lebih besar
-        score += 10 if creators < 50 else 6 if creators < 300 else 2
+    if per_day is not None:
+        score += min(35, math.log10(per_day + 1) / math.log10(hot + 1) * 35)
     else:
-        score += 5
-    if trend == "naik":
-        score += 5
-    return {"per_day": per_day, "trend": trend, "label": label,
-            "score": round(min(100, score)), "estimated": per_day is None}
+        score += min(25, math.log10(sold + 1) / 5 * 25)
+    if growth is not None:
+        score += max(-8, min(12, growth / 10))
+    score += min(15, (comm or 0) * 1.0)
+    score += ((rating or 0) / 5) * 12 if rating else 4
+    score += min(6, math.log10(reviews + 1) * 2)
+    score += (8 if creators < 50 else 5 if creators < 300 else 1) if creators is not None else 3
+    score += 10 if ads_active else 0
+    score += 4 if 25000 <= price <= 250000 else 0
+    score = max(0, min(100, round(score)))
+
+    # --- alasan & risiko ---
+    plus, minus = [], []
+    if per_day is not None and per_day >= good:
+        plus.append(f"Terjual sekitar {per_day:,.0f} per hari".replace(",", "."))
+    elif per_day is None and sold >= 1000:
+        plus.append(f"Sudah terjual {sold:,} (permintaan terbukti)".replace(",", "."))
+    if growth is not None and growth > 15:
+        plus.append(f"Penjualan sedang naik {growth:.0f}% dibanding periode sebelumnya")
+    if ads_active:
+        plus.append("Penjual sedang memasang iklan: traffic ke produk ikut terdorong, video affiliate lebih mudah konversi")
+    if comm and comm >= 10:
+        plus.append(f"Komisi tinggi {comm:.0f}%")
+    if rating and rating >= 4.7 and reviews >= 50:
+        plus.append(f"Rating {rating:.1f} dari {reviews:,} ulasan: risiko komplain rendah".replace(",", "."))
+    if creators is not None and creators < 50:
+        plus.append(f"Baru {creators} kreator yang promosi: persaingan masih sepi")
+    if 25000 <= price <= 250000:
+        plus.append("Harga di rentang beli impulsif TikTok (Rp25rb–250rb)")
+
+    if per_day is None:
+        minus.append("Data penjualan harian belum ada; perbarui data minimal 2× berjarak ≥12 jam")
+    elif per_day < 3:
+        minus.append("Penjualan harian masih sepi")
+    if growth is not None and growth < -15:
+        minus.append(f"Penjualan turun {abs(growth):.0f}%: tren mungkin sudah lewat")
+    if comm is not None and comm < 5:
+        minus.append(f"Komisi kecil ({comm:.0f}%)")
+    if comm is None:
+        minus.append("Besaran komisi belum diketahui")
+    if rating is not None and rating < 4.5:
+        minus.append(f"Rating {rating:.1f}: risiko retur/komplain")
+    if creators is not None and creators >= 500:
+        minus.append(f"{creators:,} kreator sudah promosi: persaingan ketat".replace(",", "."))
+    if price > 500000:
+        minus.append("Harga tinggi: konversi dari video pendek biasanya lebih rendah")
+
+    verdict = ("Layak dipromosikan" if score >= 65 else "Pertimbangkan" if score >= 45 else "Kurang layak")
+    per_sale = price * (comm or 0) / 100 if price and comm else None
+    return {"per_day": per_day, "trend": trend, "growth": growth, "label": label, "score": score,
+            "estimated": per_day is None, "ads_active": ads_active, "verdict": verdict,
+            "plus": plus, "minus": minus, "per_sale": per_sale}
 
 
 def ad_check_links(product):
@@ -241,6 +418,6 @@ def ad_check_links(product):
     return {
         "Cari video bersponsor di TikTok": f"https://www.tiktok.com/search/video?q={q}",
         "Toko di TikTok": f"https://www.tiktok.com/search/user?q={shop}",
-        "Creative Center (Top Ads)":
-            "https://ads.tiktok.com/business/creativecenter/inspiration/topads/pc/id",
+        "Creative Center (Top Ads Indonesia)":
+            "https://ads.tiktok.com/business/creativecenter/inspiration/topads/pc/id?region=ID",
     }

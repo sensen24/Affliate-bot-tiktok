@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% from "_macros.html" import score %}
+{% block title %}Radar Iklan{% endblock %}
+{% block body %}
+<div class="top">
+  <div>
+    <h1>Radar Iklan</h1>
+    <p>Iklan yang sedang tayang di TikTok Indonesia (sumber: TikTok Creative Center), dicocokkan otomatis ke produk affiliate.</p>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <div class="card-b">
+    <form method="post" action="{{ url_for('ads_search') }}" class="row" id="adForm">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input class="grow" name="keyword" value="{{ q }}" placeholder="Kata kunci (mis. skincare, kipas, gamis) — kosongkan untuk semua iklan teratas">
+      <button class="btn pri" {{ 'disabled' if not has_apify }}>📣 Pindai iklan</button>
+    </form>
+    {% if not has_apify %}<p class="note" style="margin:12px 0 0">Isi <a href="{{ url_for('settings') }}">token Apify</a> dulu.</p>{% endif %}
+    <div class="row" style="margin-top:12px;gap:18px">
+      <small><b>{{ stats.n or 0 }}</b> iklan tersimpan</small>
+      <small><b>{{ stats.m or 0 }}</b> cocok ke produk</small>
+      <small><b>{{ stats.b or 0 }}</b> pengiklan</small>
+    </div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <div class="card-h"><h2>📣 Produk yang sedang diiklankan penjualnya</h2><small>{{ advertised|length }} produk</small></div>
+  {% if advertised %}
+  <div class="hscroll">
+    {% for p in advertised %}
+    <a class="mini" href="{{ url_for('product_detail', pid=p.id) }}">
+      <div class="row" style="justify-content:space-between">{{ score(p.a.score) }}<span class="live">Iklan{% if p.ad_count %} ×{{ p.ad_count }}{% endif %}</span></div>
+      <b class="ellipsis">{{ p.name }}</b>
+      <small>{{ p.shop_name or '-' }}</small>
+      <small>{{ p.a.verdict }} · {{ angka(p.a.per_day) if p.a.per_day is not none else angka(p.sold) ~ ' terjual' }}{% if p.a.per_day is not none %}/hari{% endif %}</small>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}<div class="empty">Belum ada. Pindai iklan, lalu cari produknya di Riset Produk agar bisa dicocokkan.</div>{% endif %}
+</div>
+
+<div class="card">
+  <div class="card-h">
+    <div class="tabs">
+      {% for val, lab in [('', 'Semua iklan'), ('cocok', 'Sudah cocok ke produk'), ('belum', 'Belum cocok')] %}
+      <a class="chip {{ 'on' if show == val }}" href="{{ url_for('ads', show=val, q=q) }}">{{ lab }}</a>{% endfor %}
+    </div>
+  </div>
+  {% if ads %}
+  <div class="adgrid">
+    {% for a in ads %}
+    <div class="ad">
+      <div class="cv">
+        {% if a.cover %}<img src="{{ a.cover }}" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" alt="">{% else %}<span>▶</span>{% endif %}
+        {% if a.ctr is not none %}<span class="badge hot tag">CTR Top {{ '%.0f'|format(a.ctr) }}%</span>{% endif %}
+      </div>
+      <div class="bd">
+        <div class="ttl">{{ a.title or '(tanpa teks)' }}</div>
+        <small><b>{{ a.brand or 'Pengiklan ?' }}</b>{% if a.industry %} · {{ a.industry }}{% endif %}</small>
+        <small>❤ {{ angka(a.likes) }}{% if a.budget %} · budget {{ a.budget }}{% endif %} · {{ local(a.last_seen, '%d %b') }}</small>
+        {% if a.pid %}
+          <a class="badge good" href="{{ url_for('product_detail', pid=a.pid) }}" style="text-decoration:none;white-space:normal">🛒 {{ a.pname[:50] }}</a>
+          <small class="muted">{{ a.match_reason }}</small>
+        {% else %}
+          <form method="post" action="{{ url_for('ad_find_product', aid=a.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm" style="width:100%" {{ 'disabled' if not has_apify }}>🔎 Cari produknya</button></form>
+        {% endif %}
+        <div class="row" style="gap:6px">
+          {% if a.video %}<a class="btn sm ghost" href="{{ a.video }}" target="_blank" rel="noopener">Video ↗</a>{% endif %}
+          {% if a.landing %}<a class="btn sm ghost" href="{{ a.landing }}" target="_blank" rel="noopener">Landing ↗</a>{% endif %}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}<div class="empty">Belum ada iklan. Tekan "Pindai iklan".</div>{% endif %}
+</div>
+<p class="muted" style="font-size:12.5px;margin-top:14px">Creative Center hanya menampilkan iklan berperforma terbaik (bukan semua iklan). "CTR Top 5%" artinya klik-nya termasuk 5% teratas. Pencocokan memakai link iklan, nama toko, dan kata pada judul produk.</p>
+{% endblock %}
+{% block scripts %}<script>
+document.getElementById('adForm')?.addEventListener('submit', e => { const b = e.target.querySelector('button'); b.disabled = true; b.textContent = 'Memindai… (1–4 menit)'; });
+</script>{% endblock %}

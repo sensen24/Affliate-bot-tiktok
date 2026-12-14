@@ -8,7 +8,7 @@
 </div>
 {%- endmacro %}
 {% block body %}
-<div class="top"><div><h1>Pengaturan</h1><p>Kunci API, jadwal posting, dan notifikasi.</p></div></div>
+<div class="top"><div><h1>Pengaturan</h1><p>Kunci API, jadwal posting, dan notifikasi.</p></div><a class="btn" href="{{ url_for('accounts') }}">Akun TikTok →</a></div>
 
 <form method="post" class="stack">
   <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -52,6 +52,14 @@
         <label>Input Apify (JSON)</label>
         <textarea name="apify_input" style="font-family:ui-monospace,monospace;font-size:13px">{{ s.apify_input }}</textarea>
         <div class="hint"><code>{keyword}</code> diganti kata kunci pencarian. Sesuaikan dengan contoh input di halaman actor Apify.</div>
+      </div>
+      <div class="form2">
+        {{ inp('apify_ads_actor', 'Actor Radar Iklan (Creative Center)', 'Contoh: <code>lergassy~tiktok-top-ads-scraper</code>. Pilih yang mendukung negara <b>ID</b>.') }}
+        <div class="field"><label>Input Radar Iklan (JSON)</label><textarea name="apify_ads_input" style="font-family:ui-monospace,monospace;font-size:13px">{{ s.apify_ads_input }}</textarea></div>
+      </div>
+      <div class="form2">
+        <label class="check"><input type="checkbox" name="auto_refresh" {{ 'checked' if s.auto_refresh == '1' }}> Perbarui data produk & iklan otomatis tiap hari</label>
+        {{ inp('auto_refresh_time', 'Jam pembaruan otomatis (WIB)', 'Biaya Apify ikut terpakai tiap hari.', type='time') }}
       </div>
       <div class="form2">
         {{ inp('hot_threshold', 'Terjual/hari untuk "Sangat laku"', type='number') }}

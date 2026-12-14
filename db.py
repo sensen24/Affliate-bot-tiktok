@@ -83,6 +83,27 @@ CREATE TABLE IF NOT EXISTS videos (
     done_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS ads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ad_id TEXT UNIQUE,
+    title TEXT,
+    brand TEXT,
+    landing TEXT,
+    video TEXT,
+    cover TEXT,
+    likes INTEGER,
+    ctr REAL,                            -- persentil CTR (Top N%), makin kecil makin bagus
+    budget TEXT,
+    industry TEXT,
+    objective TEXT,
+    keyword TEXT,
+    product_ref INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    match_reason TEXT,
+    raw TEXT,
+    first_seen TEXT DEFAULT CURRENT_TIMESTAMP,
+    last_seen TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     level TEXT,
@@ -111,9 +132,20 @@ def db():
             conn.close()
 
 
+MIGRATIONS = [
+    "ALTER TABLE products ADD COLUMN ad_last_seen TEXT",
+    "ALTER TABLE products ADD COLUMN ad_count INTEGER DEFAULT 0",
+]
+
+
 def init():
     with db() as c:
         c.executescript(SCHEMA)
+        for m in MIGRATIONS:
+            try:
+                c.execute(m)
+            except sqlite3.OperationalError:
+                pass  # kolom sudah ada
 
 
 DEFAULT_SETTINGS = {
@@ -129,6 +161,11 @@ DEFAULT_SETTINGS = {
     "window_end": "22:00",
     "min_gap_minutes": "20",
     "delete_after_upload": "1",
+    "apify_ads_actor": "lergassy~tiktok-top-ads-scraper",
+    "apify_ads_input": '{"country": "ID", "period": 7, "keyword": "{keyword}", "maxItems": 100}',
+    "auto_refresh": "1",
+    "auto_refresh_time": "06:00",
+    "last_auto_refresh": "",
     "telegram_bot_token": "",
     "telegram_chat_id": "",
     "hot_threshold": "100",          # terjual/hari = "Sangat laku"
