@@ -204,6 +204,8 @@ def auto_refresh():
     with db.db() as c:
         kws = [r[0] for r in c.execute(
             "SELECT DISTINCT keyword FROM products WHERE keyword IS NOT NULL AND keyword<>'manual'")]
+    if db.get_setting("auto_discover_daily") == "1":
+        kws = list(dict.fromkeys(kws + research.auto_keywords()))
     done = 0
     for kw in kws:
         try:

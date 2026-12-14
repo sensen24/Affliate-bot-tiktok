@@ -1,6 +1,16 @@
 {% extends "base.html" %}
 {% from "_macros.html" import score, spark %}
 {% block title %}Rekomendasi{% endblock %}
+{% block scripts %}{% if disc.running %}<script>
+(function poll(){
+  fetch('{{ url_for("discover_status") }}').then(r => r.json()).then(s => {
+    if (!s.running) { location.reload(); return; }
+    document.getElementById('discText').innerHTML = `Sedang mencari: <b>${s.current}</b> (${s.done}/${s.total} kategori, ${s.found} produk)`;
+    document.querySelector('#discBar i').style.width = (s.total ? s.done / s.total * 100 : 0) + '%';
+    setTimeout(poll, 5000);
+  }).catch(() => setTimeout(poll, 8000));
+})();
+</script>{% endif %}{% endblock %}
 {% block body %}
 <div class="top">
   <div>
@@ -8,6 +18,22 @@
     <p>Diurutkan dari skor tertinggi: penjualan harian, kenaikan tren, iklan penjual, komisi, rating, dan persaingan kreator.{% if last %} Data otomatis terakhir: {{ last }}.{% endif %}</p>
   </div>
   <a class="btn" href="{{ url_for('ads') }}">Lihat Radar Iklan →</a>
+</div>
+
+<div class="card" style="margin-bottom:16px;border-color:#f3b9c6">
+  <div class="card-b row" style="justify-content:space-between">
+    <div style="min-width:0;flex:1">
+      <h2>🔎 Temukan produk otomatis</h2>
+      <small id="discText">{% if disc.running %}Sedang mencari: <b>{{ disc.current }}</b> ({{ disc.done }}/{{ disc.total }} kategori, {{ disc.found }} produk){% else %}Panel mencari sendiri produk laris di {{ n_kw }} kategori populer, lalu mengurutkannya di bawah. Tanpa perlu ketik kata kunci.{% endif %}</small>
+      {% if disc.error %}<br><small style="color:var(--bad)">{{ disc.error[:160] }}</small>{% endif %}
+      <div class="bar" style="margin-top:8px;{{ '' if disc.running else 'display:none' }}" id="discBar"><i style="width:{{ (disc.done / disc.total * 100) if disc.total else 0 }}%"></i></div>
+    </div>
+    <form method="post" action="{{ url_for('discover') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn pri" {{ 'disabled' if disc.running or not has_apify }}>{{ 'Sedang mencari…' if disc.running else ('Mulai cari' if not products else 'Cari ulang') }}</button>
+    </form>
+  </div>
+  {% if not has_apify %}<div class="card-b" style="padding-top:0"><p class="note" style="margin:0">Isi <a href="{{ url_for('settings') }}">token Apify</a> dulu.</p></div>{% endif %}
 </div>
 
 <div class="grid g4">

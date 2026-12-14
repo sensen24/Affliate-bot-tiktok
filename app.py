@@ -461,7 +461,33 @@ def recommend():
         "gmv": sum(bool(p["a"]["gmv"]["level"]) for p in allrows),
     }
     return render_template("recommend.html", products=rows[:60], f=f, summary=summary,
-                           last=db.get_setting("last_auto_refresh"))
+                           last=db.get_setting("last_auto_refresh"), disc=research.discover_state,
+                           n_kw=len(research.auto_keywords()), has_apify=bool(db.get_setting("apify_token")))
+
+
+def _discover_notify():
+    import telebot
+    telebot.send(f"✅ Penemuan produk selesai: {research.discover_state['found']} produk.")
+    telebot.send_list("top", limit=10)
+
+
+@app.route("/rekomendasi/temukan", methods=["POST"])
+@login_required
+def discover():
+    if not db.get_setting("apify_token"):
+        flash("Isi token Apify dulu di Pengaturan.", "error")
+    elif research.discover_all(notify=_discover_notify if db.get_setting("telegram_bot_token") else None):
+        flash(f"Mencari produk di {len(research.auto_keywords())} kategori. Proses berjalan di latar belakang "
+              "(sekitar 1–2 menit per kategori). Halaman ini akan diperbarui otomatis.", "ok")
+    else:
+        flash("Pencarian otomatis sedang berjalan.", "ok")
+    return redirect(url_for("recommend"))
+
+
+@app.route("/rekomendasi/status")
+@login_required
+def discover_status():
+    return jsonify(research.discover_state)
 
 
 @app.route("/produk/<int:pid>")
@@ -690,7 +716,7 @@ def account_update(aid):
 
 SETTING_KEYS = ["apify_token", "apify_actor", "apify_input", "apify_ads_actor", "apify_ads_input",
                 "apify_creator_actor", "apify_creator_input", "apify_affiliate_actor", "apify_affiliate_input",
-                "auto_refresh", "auto_refresh_time", "tiktok_client_key", "tiktok_client_secret",
+                "auto_refresh", "auto_refresh_time", "auto_keywords", "auto_discover_daily", "tiktok_client_key", "tiktok_client_secret",
                 "base_url", "post_mode", "default_daily_limit", "window_start", "window_end",
                 "min_gap_minutes", "delete_after_upload", "telegram_bot_token", "telegram_chat_id",
                 "hot_threshold", "good_threshold"]
@@ -702,10 +728,10 @@ SECRET_KEYS = {"apify_token", "tiktok_client_secret", "telegram_bot_token"}
 def settings():
     if request.method == "POST":
         for k in SETTING_KEYS:
-            if k not in request.form and k not in ("delete_after_upload", "auto_refresh"):
+            if k not in request.form and k not in ("delete_after_upload", "auto_refresh", "auto_discover_daily"):
                 continue
             v = request.form.get(k, "").strip()
-            if k in ("delete_after_upload", "auto_refresh"):
+            if k in ("delete_after_upload", "auto_refresh", "auto_discover_daily"):
                 v = "1" if request.form.get(k) else "0"
             if k in SECRET_KEYS and v.startswith("••••"):
                 continue  # tidak diubah

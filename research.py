@@ -486,3 +486,49 @@ def ad_check_links(product):
         "Creative Center (Top Ads Indonesia)":
             "https://ads.tiktok.com/business/creativecenter/inspiration/topads/pc/id?region=ID",
     }
+
+
+# ---------- Temukan produk otomatis (tanpa ketik kata kunci) ----------
+
+import threading as _threading
+
+discover_state = {"running": False, "done": 0, "total": 0, "found": 0, "current": "", "error": ""}
+_discover_lock = _threading.Lock()
+
+
+def auto_keywords():
+    raw = db.get_setting("auto_keywords") or ""
+    return [k.strip() for k in raw.replace("\n", ",").split(",") if k.strip()]
+
+
+def discover_all(notify=None):
+    """Jalankan pencarian untuk semua kata kunci otomatis di latar belakang."""
+    if not _discover_lock.acquire(blocking=False):
+        return False
+    kws = auto_keywords()
+    discover_state.update(running=True, done=0, total=len(kws), found=0, current="", error="")
+
+    def job():
+        try:
+            for kw in kws:
+                discover_state["current"] = kw
+                try:
+                    discover_state["found"] += search(kw)
+                except ResearchError as e:
+                    discover_state["error"] = str(e)
+                    if "401" in str(e) or "token" in str(e).lower():
+                        break  # token salah: hentikan, jangan buang kredit
+                discover_state["done"] += 1
+            if notify:
+                try:
+                    notify()
+                except Exception as e:
+                    db.log("warn", f"Notifikasi penemuan gagal: {e}")
+            db.log("info", f"Temukan otomatis selesai: {discover_state['found']} produk dari "
+                           f"{discover_state['done']} kata kunci")
+        finally:
+            discover_state.update(running=False, current="")
+            _discover_lock.release()
+
+    _threading.Thread(target=job, daemon=True, name="discover").start()
+    return True

@@ -9,6 +9,7 @@ Perintah:
   /favorit         produk pilihan Anda
   /cari <kata>     riset produk baru lewat Apify
   /status          antrean video & draf yang menunggu keranjang
+  /temukan         cari produk laris otomatis di banyak kategori
 Bot hanya melayani Chat ID yang diisi di Pengaturan.
 """
 import json
@@ -114,7 +115,8 @@ TITLES = {"top": "🔥 Produk paling layak", "gmv": "🚀 Produk lagi GMV Max",
 def send_list(kind, limit=10, chat_id=None):
     rows = _rows(kind)[:limit]
     if not rows:
-        send(f"{TITLES[kind]}\n\nBelum ada data. Coba /cari &lt;kata kunci&gt; dulu.", chat_id=chat_id)
+        send(f"{TITLES[kind]}\n\nBelum ada data. Tekan tombol di bawah untuk mencari produk otomatis.",
+             [[{"text": "🔎 Temukan produk otomatis", "callback_data": "auto"}]], chat_id=chat_id)
         return
     text = f"<b>{TITLES[kind]}</b>\n\n" + "\n\n".join(product_line(i + 1, p) for i, p in enumerate(rows))
     buttons = [[{"text": f"{i + 1}. Detail", "callback_data": f"d:{p['id']}"},
@@ -160,7 +162,8 @@ def send_status(chat_id=None):
     send(text, chat_id=chat_id)
 
 
-MENU = [[{"text": "🔥 Top", "callback_data": "l:top"}, {"text": "🚀 GMV Max", "callback_data": "l:gmv"}],
+MENU = [[{"text": "🔎 Temukan produk otomatis", "callback_data": "auto"}],
+        [{"text": "🔥 Top", "callback_data": "l:top"}, {"text": "🚀 GMV Max", "callback_data": "l:gmv"}],
         [{"text": "📈 Naik", "callback_data": "l:naik"}, {"text": "📣 Iklan", "callback_data": "l:iklan"}],
         [{"text": "★ Favorit", "callback_data": "l:favorit"}, {"text": "📊 Status", "callback_data": "s"}]]
 
@@ -215,6 +218,8 @@ def handle(update):
                          chat_id=chat)
         elif data == "s":
             send_status(chat_id=chat)
+        elif data == "auto":
+            handle({"message": {"chat": {"id": chat}, "text": "/temukan"}})
         return
 
     msg = update.get("message") or {}
@@ -238,6 +243,17 @@ def handle(update):
         send_list(cmd[1:], chat_id=chat)
     elif cmd == "/status":
         send_status(chat_id=chat)
+    elif cmd in ("/temukan", "/rekomendasi"):
+        import research
+        if not db.get_setting("apify_token"):
+            send("Token Apify belum diisi di panel.", chat_id=chat)
+        elif research.discover_all(notify=lambda: (send(
+                f"✅ Selesai: {research.discover_state['found']} produk ditemukan.", chat_id=chat),
+                send_list("top", limit=10, chat_id=chat))):
+            send(f"🔎 Mencari produk laris di {len(research.auto_keywords())} kategori… "
+                 "Hasil dikirim ke sini setelah selesai (±1–2 menit per kategori).", chat_id=chat)
+        else:
+            send("Pencarian otomatis sedang berjalan, tunggu hasilnya.", chat_id=chat)
     elif cmd == "/cari":
         if not arg.strip():
             send("Contoh: <code>/cari kipas portable</code>", chat_id=chat)

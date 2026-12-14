@@ -66,6 +66,12 @@
         {{ inp('apify_affiliate_actor', 'Actor "siapa yang promosi produk"', 'Contoh: <code>george.the.developer~tiktok-shop-affiliate-sales-scraper</code>.') }}
         <div class="field"><label>Input actor promotor (JSON)</label><textarea name="apify_affiliate_input" style="font-family:ui-monospace,monospace;font-size:13px">{{ s.apify_affiliate_input }}</textarea><div class="hint"><code>{url}</code> diganti link produk.</div></div>
       </div>
+      <div class="field">
+        <label>Kategori untuk "Temukan produk otomatis" (pisahkan dengan koma)</label>
+        <textarea name="auto_keywords">{{ s.auto_keywords }}</textarea>
+        <div class="hint">Setiap kategori = 1 kali jalan Apify. Makin banyak kategori, makin besar biaya.</div>
+      </div>
+      <label class="check" style="margin-bottom:14px"><input type="checkbox" name="auto_discover_daily" {{ 'checked' if s.auto_discover_daily == '1' }}> Ikutkan kategori ini di pembaruan harian (biaya Apify harian naik)</label>
       <div class="form2">
         <label class="check"><input type="checkbox" name="auto_refresh" {{ 'checked' if s.auto_refresh == '1' }}> Perbarui data produk & iklan otomatis tiap hari</label>
         {{ inp('auto_refresh_time', 'Jam pembaruan otomatis (WIB)', 'Biaya Apify ikut terpakai tiap hari.', type='time') }}

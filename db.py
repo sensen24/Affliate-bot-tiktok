@@ -208,6 +208,8 @@ DEFAULT_SETTINGS = {
     "apify_creator_input": '{"profiles": ["{username}"], "resultsPerPage": 30, "shouldDownloadVideos": false, "shouldDownloadCovers": false}',
     "apify_affiliate_actor": "george.the.developer~tiktok-shop-affiliate-sales-scraper",
     "apify_affiliate_input": '{"productUrl": "{url}"}',
+    "auto_keywords": "serum wajah, sunscreen, parfum, hijab, baju muslim wanita, kaos pria, sepatu, tas wanita, kipas portable, alat dapur, mainan anak, aksesoris hp, makanan ringan, suplemen",
+    "auto_discover_daily": "0",
     "auto_refresh": "1",
     "auto_refresh_time": "06:00",
     "last_auto_refresh": "",
