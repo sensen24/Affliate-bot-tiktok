@@ -141,8 +141,16 @@ def _product_rows(where="1=1", args=(), sort="score"):
         snaps = {}
         for r in c.execute("SELECT product_ref, sold, taken_at FROM snapshots ORDER BY taken_at"):
             snaps.setdefault(r["product_ref"], []).append(dict(r))
+        ads_by = {}
+        for r in c.execute("SELECT product_ref, objective, landing FROM ads WHERE product_ref IS NOT NULL "
+                           "AND last_seen >= datetime('now', '-14 days')"):
+            ads_by.setdefault(r["product_ref"], []).append(dict(r))
+        vids_by = {r["product_ref"]: (r["ad"], r["n"]) for r in c.execute(
+            "SELECT product_ref, SUM(is_ad) ad, COUNT(*) n FROM creator_videos "
+            "WHERE product_ref IS NOT NULL GROUP BY product_ref")}
     for p in products:
-        p["a"] = research.analyze(p, snaps.get(p["id"], []))
+        adv, nv = vids_by.get(p["id"], (0, 0))
+        p["a"] = research.analyze(p, snaps.get(p["id"], []), ads_by.get(p["id"], []), adv or 0, nv)
         p["history"] = snaps.get(p["id"], [])
         vals = [s["sold"] for s in p["history"] if s["sold"] is not None][-20:]
         if len(vals) >= 2:
@@ -257,7 +265,9 @@ def ads():
         stats = c.execute("""SELECT COUNT(*) n, SUM(product_ref IS NOT NULL) m,
                              COUNT(DISTINCT brand) b FROM ads""").fetchone()
     advertised = _product_rows("ad_status='ya'", (), "score")
-    return render_template("ads.html", ads=rows, stats=stats, show=show, q=q, advertised=advertised,
+    gmv = sorted([p for p in _product_rows(sort="score") if p["a"]["gmv"]["level"]],
+                 key=lambda p: (-p["a"]["gmv"]["score"], -p["a"]["score"]))
+    return render_template("ads.html", ads=rows, stats=stats, show=show, q=q, advertised=advertised, gmv=gmv,
                            has_apify=bool(db.get_setting("apify_token")))
 
 
@@ -438,6 +448,8 @@ def recommend():
         rows = [p for p in rows if p["a"]["ads_active"]]
     elif f == "naik":
         rows = [p for p in rows if p["a"]["trend"] == "naik"]
+    elif f == "gmv":
+        rows = sorted([p for p in rows if p["a"]["gmv"]["level"]], key=lambda p: -p["a"]["gmv"]["score"])
     elif f == "layak":
         rows = [p for p in rows if p["a"]["verdict"] == "Layak dipromosikan"]
     allrows = _product_rows(sort="score")
@@ -446,6 +458,7 @@ def recommend():
         "layak": sum(p["a"]["verdict"] == "Layak dipromosikan" for p in allrows),
         "naik": sum(p["a"]["trend"] == "naik" for p in allrows),
         "iklan": sum(p["a"]["ads_active"] for p in allrows),
+        "gmv": sum(bool(p["a"]["gmv"]["level"]) for p in allrows),
     }
     return render_template("recommend.html", products=rows[:60], f=f, summary=summary,
                            last=db.get_setting("last_auto_refresh"))

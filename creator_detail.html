@@ -67,7 +67,7 @@
     <tbody>
     {% for v in videos[:30] %}
     <tr>
-      <td class="full" style="max-width:420px">{% if a.median and v.views >= 3 * a.median %}⚡ {% endif %}{% if v.has_product %}🛒 {% endif %}<b>{{ (v.caption or '(tanpa caption)')[:140] }}</b>{% if v.pname %}<br><small>Produk: <a href="{{ url_for('product_detail', pid=v.product_ref) }}">{{ v.pname[:50] }}</a></small>{% elif v.product_hint %}<br><small class="muted">Produk: {{ v.product_hint[:60] }}</small>{% endif %}</td>
+      <td class="full" style="max-width:420px">{% if a.median and v.views >= 3 * a.median %}⚡ {% endif %}{% if v.has_product %}🛒 {% endif %}{% if v.is_ad %}<span class="badge ad-ya" style="font-size:11px">Iklan</span> {% endif %}<b>{{ (v.caption or '(tanpa caption)')[:140] }}</b>{% if v.pname %}<br><small>Produk: <a href="{{ url_for('product_detail', pid=v.product_ref) }}">{{ v.pname[:50] }}</a></small>{% elif v.product_hint %}<br><small class="muted">Produk: {{ v.product_hint[:60] }}</small>{% endif %}</td>
       <td class="num" data-l="Views:"><b>{{ angka(v.views) }}</b></td>
       <td class="num" data-l="Likes:">{{ angka(v.likes) }}</td>
       <td class="num hide-m">{{ angka(v.shares) }}</td>

@@ -14,13 +14,13 @@
   <a class="card stat hl" href="{{ url_for('recommend', f='layak') }}" style="text-decoration:none"><div class="k">Layak dipromosikan</div><div class="v">{{ summary.layak }}</div><div class="s">dari {{ summary.total }} produk dipantau</div></a>
   <a class="card stat" href="{{ url_for('recommend', f='naik') }}" style="text-decoration:none"><div class="k">Sedang naik</div><div class="v up">{{ summary.naik }}</div><div class="s">penjualan per hari meningkat</div></a>
   <a class="card stat" href="{{ url_for('recommend', f='iklan') }}" style="text-decoration:none"><div class="k">Penjual pasang iklan</div><div class="v" style="color:#c2510f">{{ summary.iklan }}</div><div class="s">terdeteksi 14 hari terakhir</div></a>
-  <a class="card stat" href="{{ url_for('recommend') }}" style="text-decoration:none"><div class="k">Semua</div><div class="v">{{ summary.total }}</div><div class="s">produk di database</div></a>
+  <a class="card stat" href="{{ url_for('recommend', f='gmv') }}" style="text-decoration:none;border-color:#f3b9c6"><div class="k">🚀 Lagi GMV Max</div><div class="v" style="color:var(--accent)">{{ summary.gmv }}</div><div class="s">sinyal iklan Shop terdeteksi</div></a>
 </div>
 
 <div class="card" style="margin-top:16px">
   <div class="card-h">
     <div class="tabs">
-      {% for val, lab in [('', 'Semua'), ('layak', 'Layak dipromosikan'), ('naik', '📈 Sedang naik'), ('iklan', '📣 Penjual pasang iklan')] %}
+      {% for val, lab in [('', 'Semua'), ('layak', 'Layak dipromosikan'), ('naik', '📈 Sedang naik'), ('gmv', '🚀 GMV Max'), ('iklan', '📣 Penjual pasang iklan')] %}
       <a class="chip {{ 'on' if f == val }}" href="{{ url_for('recommend', f=val) }}">{{ lab }}</a>{% endfor %}
     </div>
     <small>{{ products|length }} produk</small>
@@ -32,7 +32,7 @@
     <div style="min-width:0">
       <div class="row" style="gap:8px">
         <span class="verdict {{ 'v-layak' if a.verdict.startswith('Layak') else 'v-pertimbangkan' if a.verdict.startswith('Pert') else 'v-kurang' }}">{{ a.verdict }}</span>
-        {% if a.ads_active %}<span class="live">Sedang iklan{% if p.ad_count %} · {{ p.ad_count }} materi{% endif %}</span>{% endif %}
+        {% if a.gmv.level %}<span class="live" style="background:#ffe3e8;color:#b8102f">🚀 {{ a.gmv.level }}</span>{% elif a.ads_active %}<span class="live">Sedang iklan{% if p.ad_count %} · {{ p.ad_count }} materi{% endif %}</span>{% endif %}
         {% if a.trend == 'naik' %}<span class="badge good">📈 Naik {{ '%.0f'|format(a.growth) }}%</span>{% elif a.trend == 'turun' %}<span class="badge low">📉 Turun</span>{% endif %}
         <span class="badge {{ {'Sangat laku':'hot','Laku':'good','Sedang':'mid','Sepi':'low'}[a.label.rstrip('*')] }}">{{ a.label }}</span>
         <span class="hide-m" style="margin-left:auto"></span>
@@ -43,6 +43,7 @@
         {% for x in a.plus %}<li class="p">{{ x }}</li>{% endfor %}
         {% for x in a.minus %}<li class="m">{{ x }}</li>{% endfor %}
       </ul>
+      {% if a.gmv.why %}<p style="margin:8px 0 0;font-size:12.5px" class="muted">Bukti GMV Max: {{ a.gmv.why|join(' · ') }}</p>{% endif %}
     </div>
     <div class="stack">
       <div class="kv">

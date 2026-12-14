@@ -174,6 +174,8 @@ def db():
 MIGRATIONS = [
     "ALTER TABLE products ADD COLUMN ad_last_seen TEXT",
     "ALTER TABLE products ADD COLUMN ad_count INTEGER DEFAULT 0",
+    "ALTER TABLE products ADD COLUMN gmv_hint TEXT",
+    "ALTER TABLE creator_videos ADD COLUMN is_ad INTEGER DEFAULT 0",
 ]
 
 

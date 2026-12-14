@@ -67,8 +67,29 @@ def _num(v):
     return float(m.group()) * mult if m else None
 
 
+GMV_KEYS = ["gmv_max", "is_gmv_max", "gmvMax", "ad_gmv", "ads_gmv", "adGmv", "ad_revenue", "adRevenue",
+            "ads_revenue", "ad_ratio", "adRatio", "ads_ratio", "ad_sales_ratio", "promoted", "is_promoted",
+            "video_ads", "ad_videos", "adVideoCount"]
+
+
+def gmv_hint(item):
+    """Ambil sinyal iklan toko langsung dari data scraper (kalau tersedia)."""
+    found = []
+    def walk(o, depth=0):
+        if depth > 2 or not isinstance(o, dict):
+            return
+        for k, v in o.items():
+            if k in GMV_KEYS and v not in (None, "", 0, False, "0", [], {}):
+                found.append(f"{k}={v}" if not isinstance(v, (dict, list)) else k)
+            elif isinstance(v, dict):
+                walk(v, depth + 1)
+    walk(item)
+    return "; ".join(found)[:300] or None
+
+
 def normalize(item):
     out = {k: _dig(item, keys) for k, keys in FIELDS.items()}
+    out["gmv_hint"] = gmv_hint(item)
     if isinstance(out["image"], list):
         out["image"] = out["image"][0] if out["image"] else None
     if isinstance(out["image"], dict):
@@ -151,21 +172,21 @@ def save_items(items, keyword):
                        price=COALESCE(?,price), sold=COALESCE(?,sold), rating=COALESCE(?,rating),
                        reviews=COALESCE(?,reviews), commission=COALESCE(?,commission),
                        shop_name=COALESCE(?,shop_name), shop_url=COALESCE(?,shop_url),
-                       creators=COALESCE(?,creators), ad_status=?, ad_source=?, raw=?,
+                       creators=COALESCE(?,creators), ad_status=?, ad_source=?, raw=?, gmv_hint=?,
                        updated_at=CURRENT_TIMESTAMP WHERE id=?""",
                     (p["name"], p["url"], p["image"], p["price"], p["sold"], p["rating"],
                      p["reviews"], p["commission"], p["shop_name"], p["shop_url"], p["creators"],
-                     ad_status, ad_source, json.dumps(raw)[:20000], row["id"]))
+                     ad_status, ad_source, json.dumps(raw)[:20000], p["gmv_hint"], row["id"]))
                 ref = row["id"]
             else:
                 cur = c.execute(
                     """INSERT INTO products(product_id, name, url, image, price, sold, rating, reviews,
-                       commission, shop_name, shop_url, creators, ad_status, ad_source, keyword, raw)
-                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       commission, shop_name, shop_url, creators, ad_status, ad_source, keyword, raw, gmv_hint)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (p["product_id"], p["name"], p["url"], p["image"], p["price"], p["sold"],
                      p["rating"], p["reviews"], p["commission"], p["shop_name"], p["shop_url"],
                      p["creators"], ad_status or "belum", "otomatis" if ad_status else None,
-                     keyword, json.dumps(raw)[:20000]))
+                     keyword, json.dumps(raw)[:20000], p["gmv_hint"]))
                 ref = cur.lastrowid
             if p["sold"] is not None:
                 c.execute("INSERT INTO snapshots(product_ref, sold, price) VALUES(?,?,?)",
@@ -307,6 +328,41 @@ def search_ads(keyword=""):
     return n
 
 
+# ---------- Deteksi GMV Max ----------
+
+SHOP_OBJ = ("sales", "shop", "product", "conversion", "penjualan", "gmv", "purchase", "catalog")
+
+
+def is_shop_ad(ad):
+    obj = (ad.get("objective") or "").lower()
+    land = (ad.get("landing") or "").lower()
+    return any(k in obj for k in SHOP_OBJ) or "shop" in land or "/product/" in land
+
+
+def gmv_signal(product, ads, ad_videos, total_videos, growth):
+    """Perkirakan apakah produk sedang didorong iklan GMV Max. Skor 0-100 + alasan."""
+    score, why = 0, []
+    if product.get("gmv_hint"):
+        score += 60
+        why.append("Data toko menunjukkan penjualan dari iklan (" + product["gmv_hint"][:60] + ")")
+    shop_ads = [a for a in ads if is_shop_ad(a)]
+    if shop_ads:
+        score += 45
+        why.append(f"{len(shop_ads)} iklan TikTok Shop terdeteksi (iklan Shop sekarang berjalan lewat GMV Max)")
+    elif ads:
+        score += 25
+        why.append(f"{len(ads)} iklan penjual terdeteksi di Creative Center")
+    if ad_videos:
+        score += 35 + min(20, ad_videos * 5)
+        why.append(f"{ad_videos} video affiliate berlabel iklan/konten komersial (ciri produk GMV Max)")
+    if growth is not None and growth >= 50 and (ads or ad_videos or product.get("gmv_hint")):
+        score += 10
+        why.append(f"Penjualan melonjak {growth:.0f}% bersamaan dengan iklan")
+    score = min(100, score)
+    level = "GMV Max (kuat)" if score >= 60 else "Kemungkinan GMV Max" if score >= 35 else None
+    return {"score": score, "level": level, "why": why}
+
+
 # ---------- Analisis ----------
 
 def _parse(ts):
@@ -319,7 +375,7 @@ def _rate(a, b):
     return (b["sold"] - a["sold"]) / d if d >= 0.2 else None
 
 
-def analyze(product, snapshots):
+def analyze(product, snapshots, ads=None, ad_videos=0, total_videos=0):
     """Nilai produk: penjualan/hari, pertumbuhan, iklan, komisi, persaingan -> skor & keputusan."""
     import math
     hot = float(db.get_setting("hot_threshold") or 100)
@@ -356,6 +412,8 @@ def analyze(product, snapshots):
     reviews = product.get("reviews") or 0
     creators = product.get("creators")
 
+    gmv = gmv_signal(product, ads or [], ad_videos, total_videos, growth)
+
     # --- skor 0-100 ---
     score = 0.0
     if per_day is not None:
@@ -368,7 +426,8 @@ def analyze(product, snapshots):
     score += ((rating or 0) / 5) * 12 if rating else 4
     score += min(6, math.log10(reviews + 1) * 2)
     score += (8 if creators < 50 else 5 if creators < 300 else 1) if creators is not None else 3
-    score += 10 if ads_active else 0
+    score += 10 if (ads_active or gmv["level"]) else 0
+    score += 5 if gmv["level"] == "GMV Max (kuat)" else 0
     score += 4 if 25000 <= price <= 250000 else 0
     score = max(0, min(100, round(score)))
 
@@ -380,7 +439,10 @@ def analyze(product, snapshots):
         plus.append(f"Sudah terjual {sold:,} (permintaan terbukti)".replace(",", "."))
     if growth is not None and growth > 15:
         plus.append(f"Penjualan sedang naik {growth:.0f}% dibanding periode sebelumnya")
-    if ads_active:
+    if gmv["level"]:
+        plus.append(f"{gmv['level']}: penjual membayar iklan untuk produk ini, dan GMV Max ikut "
+                    "mendorong traffic ke video affiliate yang menampilkan produknya")
+    elif ads_active:
         plus.append("Penjual sedang memasang iklan: traffic ke produk ikut terdorong, video affiliate lebih mudah konversi")
     if comm and comm >= 10:
         plus.append(f"Komisi tinggi {comm:.0f}%")
@@ -412,7 +474,7 @@ def analyze(product, snapshots):
     per_sale = price * (comm or 0) / 100 if price and comm else None
     return {"per_day": per_day, "trend": trend, "growth": growth, "label": label, "score": score,
             "estimated": per_day is None, "ads_active": ads_active, "verdict": verdict,
-            "plus": plus, "minus": minus, "per_sale": per_sale}
+            "plus": plus, "minus": minus, "per_sale": per_sale, "gmv": gmv}
 
 
 def ad_check_links(product):

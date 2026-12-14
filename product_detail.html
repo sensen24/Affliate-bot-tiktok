@@ -34,6 +34,7 @@
   <div class="card-b" style="padding-top:0"><div class="row" style="gap:18px">
     <small>Komisi per penjualan: <b>{{ rupiah(p.a.per_sale) }}</b></small>
     <small>Pertumbuhan: <b class="{{ 'up' if (p.a.growth or 0) > 0 else 'down' if (p.a.growth or 0) < 0 }}">{{ ('%+.0f'|format(p.a.growth) ~ '%') if p.a.growth is not none else 'butuh ≥3 data' }}</b></small>
+    <small>Sinyal GMV Max: <b>{{ (p.a.gmv.level ~ ' (' ~ p.a.gmv.score ~ ')') if p.a.gmv.level else 'tidak terdeteksi' }}</b></small>
     <small>Iklan terakhir terlihat: <b>{{ local(p.ad_last_seen, '%d %b %Y') if p.ad_last_seen else '–' }}</b></small>
   </div></div>
 </div>

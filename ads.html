@@ -25,6 +25,32 @@
   </div>
 </div>
 
+<div class="card" style="margin-bottom:16px;border-color:#f3b9c6">
+  <div class="card-h"><div><h2>🚀 Rekomendasi: produk yang lagi GMV Max</h2><small>Penjual sedang membakar budget iklan Shop. Traffic-nya ikut mengalir ke video affiliate produk ini.</small></div><a class="btn sm" href="{{ url_for('recommend', f='gmv') }}">Laporan lengkap →</a></div>
+  {% if gmv %}
+  <div class="scroll">
+  <table class="tbl cards">
+    <thead><tr><th>Produk</th><th>Sinyal GMV Max</th><th>Skor</th><th class="num">Terjual/hari</th><th class="num">Komisi</th><th>Bukti</th><th></th></tr></thead>
+    <tbody>
+    {% for p in gmv[:15] %}{% set g = p.a.gmv %}
+    <tr>
+      <td class="full"><div class="prod">
+        {% if p.image %}<img class="thumb" src="{{ p.image }}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'" alt="">{% else %}<span class="thumb">🛍</span>{% endif %}
+        <div style="min-width:0"><a class="prod-name" href="{{ url_for('product_detail', pid=p.id) }}">{{ p.name }}</a><small>{{ p.shop_name or '-' }}</small></div></div></td>
+      <td><span class="{{ 'live' if g.score >= 60 else 'badge mid' }}">{{ g.level }} · {{ g.score }}</span></td>
+      <td>{{ score(p.a.score) }}</td>
+      <td class="num" data-l="Per hari:">{{ angka(p.a.per_day) if p.a.per_day is not none else '–' }}</td>
+      <td class="num" data-l="Komisi:">{{ ('%.0f'|format(p.commission) ~ '%') if p.commission is not none else '–' }}</td>
+      <td class="full" style="max-width:320px"><small>{{ g.why|join(' · ') }}</small></td>
+      <td class="full"><a class="btn sm pri" href="{{ url_for('videos', product=p.id) }}">+ Video</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<div class="empty">Belum ada produk dengan sinyal GMV Max. Pindai iklan, riset produk, dan analisis afiliator yang mempromosikannya (video affiliate berlabel iklan = tanda GMV Max).</div>{% endif %}
+</div>
+
 <div class="card" style="margin-bottom:16px">
   <div class="card-h"><h2>📣 Produk yang sedang diiklankan penjualnya</h2><small>{{ advertised|length }} produk</small></div>
   {% if advertised %}
@@ -76,7 +102,7 @@
   </div>
   {% else %}<div class="empty">Belum ada iklan. Tekan "Pindai iklan".</div>{% endif %}
 </div>
-<p class="muted" style="font-size:12.5px;margin-top:14px">Creative Center hanya menampilkan iklan berperforma terbaik (bukan semua iklan). "CTR Top 5%" artinya klik-nya termasuk 5% teratas. Pencocokan memakai link iklan, nama toko, dan kata pada judul produk.</p>
+<p class="muted" style="font-size:12.5px;margin-top:14px">GMV Max tidak bisa dilihat langsung dari luar akun penjual, jadi panel menilainya dari sinyal: iklan TikTok Shop yang terdeteksi, video affiliate berlabel iklan/konten komersial, data iklan dari scraper toko (kalau tersedia), dan lonjakan penjualan saat iklan berjalan. Creative Center hanya menampilkan iklan berperforma terbaik (bukan semua iklan). "CTR Top 5%" artinya klik-nya termasuk 5% teratas. Pencocokan memakai link iklan, nama toko, dan kata pada judul produk.</p>
 {% endblock %}
 {% block scripts %}<script>
 document.getElementById('adForm')?.addEventListener('submit', e => { const b = e.target.querySelector('button'); b.disabled = true; b.textContent = 'Memindai… (1–4 menit)'; });

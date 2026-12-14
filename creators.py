@@ -21,6 +21,8 @@ VID = {
     "saves": ["collectCount", "collect_count", "saves", "favorites"],
     "url": ["webVideoUrl", "url", "video_url", "share_url", "link"],
     "hashtags": ["hashtags", "challenges", "tags"],
+    "is_ad": ["isAd", "is_ad", "isSponsored", "is_sponsored", "isCommercial", "is_commercial",
+              "commercialContent", "isPaidPartnership", "adLabel", "ad_label", "isBrandedContent"],
     "products": ["products", "anchors", "productLinks", "shopProducts", "product", "commerce_info",
                  "anchorInfo", "productUrl", "product_url"],
 }
@@ -77,6 +79,10 @@ def normalize_video(item):
     tags = [t.get("name") if isinstance(t, dict) else str(t) for t in tags]
     tags += re.findall(r"#(\w+)", v["caption"] or "")
     v["hashtags"] = ",".join(sorted({t.lower() for t in tags if t}))
+    ia = v.pop("is_ad")
+    v["is_ad"] = 1 if (ia is True or (isinstance(ia, (int, float)) and ia > 0)
+                       or (isinstance(ia, str) and ia.lower() in ("true", "1", "yes", "ad", "iklan"))
+                       or isinstance(ia, dict) and ia) else 0
     prods = v.pop("products")
     hint = None
     if prods:
@@ -132,14 +138,15 @@ def save_videos(items, source="manual", source_product=None, only_user=None):
                                    "brand": "", "landing": v["product_hint"] or ""}, products)
                 c.execute("""INSERT INTO creator_videos(video_id, creator_id, caption, posted_at, views, likes,
                              comments, shares, saves, duration, cover, url, hashtags, has_product, product_ref,
-                             product_hint) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                             product_hint, is_ad) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                              ON CONFLICT(video_id) DO UPDATE SET views=excluded.views, likes=excluded.likes,
                              comments=excluded.comments, shares=excluded.shares, saves=excluded.saves,
                              product_ref=COALESCE(excluded.product_ref, creator_videos.product_ref),
+                             is_ad=MAX(excluded.is_ad, creator_videos.is_ad),
                              updated_at=CURRENT_TIMESTAMP""",
                           (v["video_id"], cid, v["caption"], v["posted"], v["views"], v["likes"], v["comments"],
                            v["shares"], v["saves"], v["duration"], v["cover"], v["url"], v["hashtags"],
-                           v["has_product"], ref, v["product_hint"]))
+                           v["has_product"], ref, v["product_hint"], v["is_ad"]))
                 touched[cid] += 1
     return touched
 
