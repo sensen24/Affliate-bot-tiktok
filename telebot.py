@@ -173,6 +173,25 @@ def send_menu(chat_id=None):
          MENU, chat_id=chat_id)
 
 
+def discover_report(chat_id=None):
+    import research
+    st = research.discover_state
+    if st["error"] and not st["found"]:
+        hint = ""
+        if "401" in st["error"] or "token" in st["error"].lower():
+            hint = ("\n\n<b>Token Apify salah.</b> Salin ulang token (diawali apify_api_) dari "
+                    "console.apify.com/settings/integrations, tempel di panel → Atur → Token API Apify.")
+        elif "402" in st["error"] or "credit" in st["error"].lower() or "limit" in st["error"].lower():
+            hint = "\n\n<b>Kredit Apify habis atau batas paket tercapai.</b>"
+        send(f"❌ Pencarian gagal.\n<code>{esc(st['error'][:300])}</code>{hint}", chat_id=chat_id)
+        return
+    msg = f"✅ Selesai: {st['found']} produk ditemukan dari {st['done']} kategori."
+    if st["error"]:
+        msg += f"\n⚠️ Sebagian kategori gagal: <code>{esc(st['error'][:150])}</code>"
+    send(msg, chat_id=chat_id)
+    send_list("top", limit=10, chat_id=chat_id)
+
+
 def daily_digest():
     """Dikirim setelah pembaruan data harian."""
     try:
@@ -247,13 +266,12 @@ def handle(update):
         import research
         if not db.get_setting("apify_token"):
             send("Token Apify belum diisi di panel.", chat_id=chat)
-        elif research.discover_all(notify=lambda: (send(
-                f"✅ Selesai: {research.discover_state['found']} produk ditemukan.", chat_id=chat),
-                send_list("top", limit=10, chat_id=chat))):
+        elif research.discover_state["running"]:
+            send("Pencarian otomatis sedang berjalan, tunggu hasilnya.", chat_id=chat)
+        else:
             send(f"🔎 Mencari produk laris di {len(research.auto_keywords())} kategori… "
                  "Hasil dikirim ke sini setelah selesai (±1–2 menit per kategori).", chat_id=chat)
-        else:
-            send("Pencarian otomatis sedang berjalan, tunggu hasilnya.", chat_id=chat)
+            research.discover_all(notify=lambda: discover_report(chat))
     elif cmd == "/cari":
         if not arg.strip():
             send("Contoh: <code>/cari kipas portable</code>", chat_id=chat)

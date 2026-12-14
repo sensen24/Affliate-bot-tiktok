@@ -467,8 +467,7 @@ def recommend():
 
 def _discover_notify():
     import telebot
-    telebot.send(f"✅ Penemuan produk selesai: {research.discover_state['found']} produk.")
-    telebot.send_list("top", limit=10)
+    telebot.discover_report()
 
 
 @app.route("/rekomendasi/temukan", methods=["POST"])
