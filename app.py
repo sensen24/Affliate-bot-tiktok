@@ -1,5 +1,6 @@
 """AffiliatePro — panel riset produk & antrean upload video TikTok affiliate."""
 import os
+import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -9,6 +10,7 @@ from flask import (Flask, abort, flash, jsonify, redirect, render_template, requ
                    send_from_directory, session, url_for)
 
 import db
+import creators as creators_mod
 import research
 import scheduler
 import tiktok
@@ -303,6 +305,128 @@ def ad_link(aid):
     return redirect(request.referrer or url_for("ads"))
 
 
+# ---------- Pelajari afiliator ----------
+
+@app.route("/afiliator")
+@login_required
+def creators():
+    rows, _ = creators_mod.creator_rows()
+    sort = request.args.get("sort", "score")
+    key = {"score": lambda c: -(c["a"]["score"] if c["a"] else -1),
+           "views": lambda c: -(c["a"]["median"] if c["a"] else -1),
+           "followers": lambda c: -(c["followers"] or 0),
+           "baru": lambda c: -c["id"]}.get(sort)
+    rows.sort(key=key)
+    return render_template("creators.html", creators=rows, sort=sort,
+                           has_apify=bool(db.get_setting("apify_token")))
+
+
+@app.route("/afiliator/tambah", methods=["POST"])
+@login_required
+def creators_add():
+    names = [n for n in re.split(r"[\s,]+", request.form.get("usernames", "")) if n.strip()][:10]
+    ok, errs = 0, []
+    for n in names:
+        try:
+            creators_mod.scrape_creator(n)
+            ok += 1
+        except research.ResearchError as e:
+            errs.append(str(e))
+    if ok:
+        flash(f"{ok} afiliator dianalisis.", "ok")
+    for e in errs[:3]:
+        flash(e, "error")
+    return redirect(url_for("creators"))
+
+
+@app.route("/afiliator/analisis-baru", methods=["POST"])
+@login_required
+def creators_scrape_pending():
+    with db.db() as c:
+        names = [r[0] for r in c.execute(
+            "SELECT username FROM creators WHERE last_scraped IS NULL ORDER BY id LIMIT 10")]
+    ok = 0
+    for n in names:
+        try:
+            creators_mod.scrape_creator(n)
+            ok += 1
+        except research.ResearchError as e:
+            flash(str(e), "error")
+    flash(f"{ok} afiliator baru dianalisis.", "ok")
+    return redirect(url_for("creators"))
+
+
+@app.route("/afiliator/<int:cid>")
+@login_required
+def creator_detail(cid):
+    rows, vids = creators_mod.creator_rows()
+    cr = next((c for c in rows if c["id"] == cid), None)
+    if not cr:
+        abort(404)
+    videos = sorted(vids.get(cid, []), key=lambda v: -(v["views"] or 0))
+    with db.db() as c:
+        snaps = c.execute("SELECT followers, taken_at FROM creator_snaps WHERE creator_id=? ORDER BY taken_at",
+                          (cid,)).fetchall()
+        src = c.execute("SELECT id, name FROM products WHERE id=?", (cr["source_product"],)).fetchone() \
+            if cr["source_product"] else None
+    growth = None
+    if len(snaps) >= 2 and snaps[0]["followers"]:
+        growth = snaps[-1]["followers"] - snaps[0]["followers"]
+    return render_template("creator_detail.html", c=cr, a=cr["a"], videos=videos, growth=growth, src=src)
+
+
+@app.route("/afiliator/<int:cid>/aksi", methods=["POST"])
+@login_required
+def creator_action(cid):
+    with db.db() as c:
+        cr = c.execute("SELECT username FROM creators WHERE id=?", (cid,)).fetchone()
+        if not cr:
+            abort(404)
+        if request.form.get("action") == "hapus":
+            c.execute("DELETE FROM creators WHERE id=?", (cid,))
+            flash("Afiliator dihapus dari pantauan.", "ok")
+            return redirect(url_for("creators"))
+        if "note" in request.form:
+            c.execute("UPDATE creators SET note=? WHERE id=?", (request.form["note"], cid))
+            flash("Catatan disimpan.", "ok")
+            return redirect(url_for("creator_detail", cid=cid))
+    try:
+        n = creators_mod.scrape_creator(cr["username"])
+        flash(f"{n} video @{cr['username']} diperbarui.", "ok")
+    except research.ResearchError as e:
+        flash(str(e), "error")
+    return redirect(url_for("creator_detail", cid=cid))
+
+
+@app.route("/afiliator/hook")
+@login_required
+def hooks():
+    t = request.args.get("t", "")
+    rows = creators_mod.hook_library(120)
+    types = sorted({r["type"] for r in rows})
+    if t:
+        rows = [r for r in rows if r["type"] == t]
+    return render_template("hooks.html", hooks=rows, types=types, t=t)
+
+
+@app.route("/produk/<int:pid>/kreator", methods=["POST"])
+@login_required
+def product_creators(pid):
+    with db.db() as c:
+        p = c.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
+    if not p:
+        abort(404)
+    try:
+        names = creators_mod.discover(dict(p))
+        flash(f"{len(names)} afiliator yang promosi produk ini ditambahkan. Tekan 'Analisis afiliator baru' "
+              "untuk mempelajari video mereka." if names else "Belum ada afiliator yang ditemukan.",
+              "ok" if names else "error")
+    except research.ResearchError as e:
+        flash(str(e), "error")
+        return redirect(url_for("product_detail", pid=pid))
+    return redirect(url_for("creators"))
+
+
 # ---------- Rekomendasi ----------
 
 @app.route("/rekomendasi")
@@ -338,8 +462,12 @@ def product_detail(pid):
         vids = c.execute("""SELECT v.*, a.username FROM videos v LEFT JOIN accounts a ON a.id=v.account_id
                             WHERE product_ref=? ORDER BY v.id DESC""", (pid,)).fetchall()
         ads_rows = c.execute("SELECT * FROM ads WHERE product_ref=? ORDER BY last_seen DESC", (pid,)).fetchall()
+        promoters = c.execute("""SELECT c.id, c.username, c.followers, COUNT(v.id) n, MAX(v.views) top
+                                 FROM creators c LEFT JOIN creator_videos v ON v.creator_id=c.id AND v.product_ref=?
+                                 WHERE c.source_product=? OR v.id IS NOT NULL
+                                 GROUP BY c.id ORDER BY top DESC""", (pid, pid)).fetchall()
     return render_template("product_detail.html", p=p, videos=vids, links=research.ad_check_links(p),
-                           ads=ads_rows)
+                           ads=ads_rows, promoters=promoters)
 
 
 @app.route("/produk/<int:pid>/ubah", methods=["POST"])
@@ -548,6 +676,7 @@ def account_update(aid):
 # ---------- Pengaturan ----------
 
 SETTING_KEYS = ["apify_token", "apify_actor", "apify_input", "apify_ads_actor", "apify_ads_input",
+                "apify_creator_actor", "apify_creator_input", "apify_affiliate_actor", "apify_affiliate_input",
                 "auto_refresh", "auto_refresh_time", "tiktok_client_key", "tiktok_client_secret",
                 "base_url", "post_mode", "default_daily_limit", "window_start", "window_end",
                 "min_gap_minutes", "delete_after_upload", "telegram_bot_token", "telegram_chat_id",

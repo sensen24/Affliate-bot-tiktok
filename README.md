@@ -4,6 +4,7 @@ Panel web untuk:
 1. **Riset produk affiliate**: berapa yang terjual per hari, tren naik/turun, komisi, jumlah kreator, dan apakah penjualnya pasang iklan. Skor rekomendasi 0–100.
    - **Radar Iklan**: memindai iklan yang sedang tayang di TikTok Indonesia (TikTok Creative Center) dan menandai produk mana yang sedang diiklankan penjualnya.
    - **Rekomendasi**: laporan peringkat produk lengkap dengan keputusan (Layak / Pertimbangkan / Kurang layak), alasan, risiko, pertumbuhan %, dan komisi per penjualan. Data diperbarui otomatis tiap hari.
+   - **Pelajari Afiliator**: pantau akun affiliate lain — jam posting terbaik, frekuensi, durasi, gaya hook, hashtag, video viral, dan produk yang mereka jual. Ada **Perpustakaan Hook** dari video dengan views tertinggi, dan tombol **Cari afiliator yang promosi** di setiap produk.
 2. **Antrean video**: upload banyak video materi dari penjual, tautkan ke produknya, lalu jadwalkan otomatis merata ke beberapa akun dan jam posting.
 3. **Upload otomatis ke TikTok** lewat API resmi (Content Posting API), plus notifikasi Telegram berisi produk yang harus dipasang di keranjang kuning.
 

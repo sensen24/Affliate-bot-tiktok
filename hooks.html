@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Perpustakaan Hook{% endblock %}
+{% block body %}
+<div class="top">
+  <div>
+    <a href="{{ url_for('creators') }}" class="muted" style="font-size:13px;text-decoration:none">← Pelajari Afiliator</a>
+    <h1>Perpustakaan Hook</h1>
+    <p>Kalimat pembuka dari video afiliator yang Anda pantau, diurutkan dari views tertinggi. Ketuk "Salin" untuk dipakai (lalu ubah dengan gaya Anda).</p>
+  </div>
+</div>
+<div class="card">
+  <div class="card-h"><div class="tabs">
+    <a class="chip {{ 'on' if not t }}" href="{{ url_for('hooks') }}">Semua</a>
+    {% for x in types %}<a class="chip {{ 'on' if t == x }}" href="{{ url_for('hooks', t=x) }}">{{ x }}</a>{% endfor %}
+  </div></div>
+  <table class="tbl cards">
+    <tbody>
+    {% for h in hooks %}
+    <tr>
+      <td class="full"><b>“{{ h.hook }}”</b><br><small>@{{ h.username }} · <span class="badge" style="font-size:11px">{{ h.type }}</span>{% if h.pname %} · 🛒 {{ h.pname[:40] }}{% endif %}</small></td>
+      <td class="num" data-l="Views:"><b>{{ angka(h.views) }}</b></td>
+      <td><button type="button" class="btn sm" onclick="navigator.clipboard.writeText({{ h.hook|tojson }}).then(()=>{this.textContent='Tersalin ✓'})">Salin</button>{% if h.url %} <a class="btn sm ghost" href="{{ h.url }}" target="_blank" rel="noopener">↗</a>{% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td class="empty full">Belum ada data. Analisis beberapa afiliator dulu.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

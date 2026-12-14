@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Pelajari Afiliator{% endblock %}
+{% block body %}
+<div class="top">
+  <div>
+    <h1>Pelajari Afiliator</h1>
+    <p>Pantau afiliator lain: kapan mereka posting, hook apa yang dipakai, produk apa yang dijual, dan video mana yang meledak.</p>
+  </div>
+  <a class="btn" href="{{ url_for('hooks') }}">💡 Perpustakaan hook</a>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <div class="card-b">
+    <form method="post" action="{{ url_for('creators_add') }}" class="row" id="addForm">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input class="grow" name="usernames" placeholder="@username atau link profil — bisa beberapa, pisahkan spasi (maks 10)" required>
+      <button class="btn pri" {{ 'disabled' if not has_apify }}>Analisis</button>
+    </form>
+    <p class="muted" style="font-size:13px;margin:10px 0 0">Tips: buka produk di <a href="{{ url_for('recommend') }}">Rekomendasi</a> → <b>Cari afiliator yang promosi</b>, untuk menemukan afiliator yang menjual produk yang sama dengan incaran Anda.</p>
+    {% set pending = creators|selectattr('last_scraped', 'none')|list %}
+    {% if pending %}
+    <form method="post" action="{{ url_for('creators_scrape_pending') }}" style="margin-top:12px" id="pendForm">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn dark">Analisis {{ pending|length if pending|length < 10 else 10 }} afiliator baru</button>
+      <small class="muted">{{ pending|length }} ditemukan dari produk, belum dianalisis</small>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-h">
+    <h2>{{ creators|length }} afiliator dipantau</h2>
+    <form method="get"><select name="sort" onchange="this.form.submit()" style="width:auto">
+      {% for v, l in [('score','Skor performa'),('views','Median views'),('followers','Followers'),('baru','Terbaru')] %}<option value="{{ v }}" {{ 'selected' if sort == v }}>{{ l }}</option>{% endfor %}
+    </select></form>
+  </div>
+  <div class="scroll">
+  <table class="tbl cards">
+    <thead><tr><th>Afiliator</th><th>Skor</th><th class="num">Followers</th><th class="num">Median views</th><th class="num">Engagement</th><th class="num">Posting/hari</th><th>Jam terbaik</th><th>Hook efektif</th></tr></thead>
+    <tbody>
+    {% for c in creators %}{% set a = c.a %}
+    <tr>
+      <td class="full"><a class="acc" href="{{ url_for('creator_detail', cid=c.id) }}" style="text-decoration:none">
+        {% if c.avatar %}<img class="avatar" src="{{ c.avatar }}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'" alt="">{% else %}<span class="avatar"></span>{% endif %}
+        <div style="min-width:0"><b>@{{ c.username }}</b><br><small>{{ c.nickname or '' }}{% if c.source == 'dari produk' %} · dari produk{% endif %}{% if not c.last_scraped %} · <i>belum dianalisis</i>{% endif %}</small></div></a></td>
+      <td>{% if a %}<span class="score" style="--p:{{ a.score }}"><span>{{ a.score }}</span></span>{% else %}–{% endif %}</td>
+      <td class="num" data-l="Followers:">{{ angka(c.followers) }}</td>
+      <td class="num" data-l="Median views:">{{ angka(a.median) if a else '–' }}</td>
+      <td class="num" data-l="ER:">{{ ('%.1f'|format(a.er) ~ '%') if a and a.er is not none else '–' }}</td>
+      <td class="num" data-l="Posting/hari:">{{ ('%.1f'|format(a.per_day)) if a and a.per_day else '–' }}</td>
+      <td class="hide-m">{% if a and a.best_hours %}{% for h in a.best_hours %}{{ '%02d'|format(h) }}.00{{ ', ' if not loop.last }}{% endfor %}{% else %}–{% endif %}</td>
+      <td class="full">{% if a and a.best_type %}<span class="badge mid">{{ a.best_type }}</span>{% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="8" class="empty full">Belum ada afiliator. Masukkan username di atas.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script>
+['addForm','pendForm'].forEach(id => document.getElementById(id)?.addEventListener('submit', e => { const b = e.target.querySelector('button'); b.disabled = true; b.textContent = 'Menganalisis… (1–3 menit per akun)'; }));
+</script>{% endblock %}

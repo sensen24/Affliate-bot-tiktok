@@ -216,7 +216,17 @@ def auto_refresh():
         ads = research.search_ads("")
     except Exception as e:
         db.log("error", f"Auto refresh iklan: {e}")
-    notify(f"📊 Data harian diperbarui: {done} produk, {ads} iklan aktif.\nCek halaman Rekomendasi untuk produk yang naik.")
+    import creators as creators_mod
+    nc = 0
+    with db.db() as c:
+        names = [r[0] for r in c.execute("SELECT username FROM creators ORDER BY last_scraped LIMIT 20")]
+    for n in names:
+        try:
+            creators_mod.scrape_creator(n)
+            nc += 1
+        except Exception as e:
+            db.log("error", f"Auto refresh @{n}: {e}")
+    notify(f"📊 Data harian diperbarui: {done} produk, {ads} iklan aktif, {nc} afiliator.\nCek halaman Rekomendasi untuk produk yang naik.")
 
 
 def _loop():

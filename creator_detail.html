@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}@{{ c.username }}{% endblock %}
+{% block body %}
+<div class="top">
+  <div class="acc" style="gap:14px">
+    {% if c.avatar %}<img class="avatar" style="width:60px;height:60px" src="{{ c.avatar }}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'" alt="">{% else %}<span class="avatar" style="width:60px;height:60px"></span>{% endif %}
+    <div>
+      <a href="{{ url_for('creators') }}" class="muted" style="font-size:13px;text-decoration:none">← Pelajari Afiliator</a>
+      <h1 style="font-size:21px">@{{ c.username }}</h1>
+      <p>{{ c.nickname or '' }} · <a href="https://www.tiktok.com/@{{ c.username }}" target="_blank" rel="noopener">Buka profil ↗</a>{% if src %} · ditemukan dari <a href="{{ url_for('product_detail', pid=src.id) }}">{{ src.name[:40] }}</a>{% endif %}</p>
+    </div>
+  </div>
+  <form method="post" action="{{ url_for('creator_action', cid=c.id) }}" id="refForm"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn" name="action" value="perbarui">↻ Perbarui data</button></form>
+</div>
+
+{% if not a %}
+<div class="card"><div class="empty">Afiliator ini belum dianalisis. Tekan "Perbarui data".</div></div>
+{% else %}
+<div class="grid g4">
+  <div class="card stat hl"><div class="k">Skor performa</div><div class="v">{{ a.score }}/100</div><div class="s">dari {{ a.n }} video terakhir</div></div>
+  <div class="card stat"><div class="k">Median views</div><div class="v">{{ angka(a.median) }}</div><div class="s">rata-rata {{ angka(a.avg) }}</div></div>
+  <div class="card stat"><div class="k">Followers</div><div class="v">{{ angka(c.followers) }}</div><div class="s">{% if growth is not none %}<span class="{{ 'up' if growth >= 0 else 'down' }}">{{ '%+d'|format(growth) }}</span> sejak dipantau{% else %}{{ angka(c.total_likes) }} total likes{% endif %}</div></div>
+  <div class="card stat"><div class="k">Engagement</div><div class="v">{{ ('%.1f'|format(a.er) ~ '%') if a.er is not none else '–' }}</div><div class="s">{{ ('%.1f'|format(a.per_day) ~ ' video/hari') if a.per_day else '' }}</div></div>
+</div>
+
+<div class="grid g2" style="margin-top:16px">
+  <div class="card">
+    <div class="card-h"><h2>🧠 Pelajaran dari akun ini</h2></div>
+    <div class="card-b rec" style="display:block;padding:18px;border:0">
+      <ul>{% for t in a.tips %}<li class="p">{{ t }}</li>{% endfor %}</ul>
+    </div>
+    <div class="card-b" style="padding-top:0">
+      <b style="font-size:13px">Jam posting (WIB)</b>
+      <svg viewBox="0 0 480 110" style="width:100%;height:auto;margin-top:6px">
+        {% for h in range(24) %}{% set hh = (a.hours[h] / a.hmax * 80) %}
+        <rect x="{{ h*20 + 2 }}" y="{{ 88 - hh }}" width="16" height="{{ hh if hh > 0 else 1 }}" rx="3" fill="{{ '#fe2c55' if h in a.best_hours else '#d8d4cb' }}"/>
+        {% if h % 3 == 0 %}<text x="{{ h*20 + 10 }}" y="104" font-size="10" text-anchor="middle" fill="#8a8792">{{ h }}</text>{% endif %}
+        {% endfor %}
+      </svg>
+      <small class="muted">Merah = jam dengan views terbaik.</small>
+    </div>
+  </div>
+  <div class="stack">
+    <div class="card">
+      <div class="card-h"><h2>Gaya hook</h2>{% if a.best_type %}<span class="badge good">Terbaik: {{ a.best_type }}</span>{% endif %}</div>
+      <div class="card-b chips">{% for t, n in a.hook_types %}<span class="chip">{{ t }} · {{ n }}</span>{% endfor %}</div>
+    </div>
+    <div class="card">
+      <div class="card-h"><h2>Hashtag andalan</h2></div>
+      <div class="card-b chips">{% for t, n in a.tags %}<span class="chip">#{{ t }} · {{ n }}</span>{% else %}<span class="muted">–</span>{% endfor %}</div>
+    </div>
+    <div class="card">
+      <div class="card-h"><h2>🛒 Produk yang dipromosikan</h2><small>{{ a.with_prod }} dari {{ a.n }} video jualan</small></div>
+      <div class="card-b">
+        {% for (pid, pname), n in a.products %}<div class="tl" style="grid-template-columns:1fr auto"><a href="{{ url_for('product_detail', pid=pid) }}" class="ellipsis">{{ pname }}</a><span class="badge">{{ n }} video</span></div>
+        {% else %}<span class="muted" style="font-size:13px">Belum ada yang cocok dengan produk di database Anda. Riset produk dengan kata kunci dari caption mereka agar bisa dicocokkan.</span>{% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <div class="card-h"><h2>🔥 Video terbaik</h2><small>urut views · ⚡ = viral (≥3× median)</small></div>
+  <div class="scroll">
+  <table class="tbl cards">
+    <thead><tr><th>Hook / caption</th><th class="num">Views</th><th class="num">Likes</th><th class="num">Share</th><th class="num">Durasi</th><th>Diposting</th><th></th></tr></thead>
+    <tbody>
+    {% for v in videos[:30] %}
+    <tr>
+      <td class="full" style="max-width:420px">{% if a.median and v.views >= 3 * a.median %}⚡ {% endif %}{% if v.has_product %}🛒 {% endif %}<b>{{ (v.caption or '(tanpa caption)')[:140] }}</b>{% if v.pname %}<br><small>Produk: <a href="{{ url_for('product_detail', pid=v.product_ref) }}">{{ v.pname[:50] }}</a></small>{% elif v.product_hint %}<br><small class="muted">Produk: {{ v.product_hint[:60] }}</small>{% endif %}</td>
+      <td class="num" data-l="Views:"><b>{{ angka(v.views) }}</b></td>
+      <td class="num" data-l="Likes:">{{ angka(v.likes) }}</td>
+      <td class="num hide-m">{{ angka(v.shares) }}</td>
+      <td class="num" data-l="Durasi:">{{ ('%.0f'|format(v.duration) ~ 's') if v.duration else '–' }}</td>
+      <td data-l="Tanggal:">{{ local(v.posted_at) }}</td>
+      <td>{% if v.url %}<a class="btn sm ghost" href="{{ v.url }}" target="_blank" rel="noopener">Tonton ↗</a>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="card" style="margin-top:16px">
+  <form class="card-b" method="post" action="{{ url_for('creator_action', cid=c.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Catatan saya tentang akun ini</label>
+    <textarea name="note" placeholder="Mis. selalu pakai hook 'jangan beli sebelum…', voice over cewek, b-roll unboxing">{{ c.note or '' }}</textarea>
+    <div class="row" style="margin-top:10px;justify-content:space-between"><button class="btn">Simpan catatan</button></div>
+  </form>
+</div>
+<form method="post" action="{{ url_for('creator_action', cid=c.id) }}" style="margin-top:12px" onsubmit="return confirm('Hapus dari pantauan?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm danger" name="action" value="hapus">Berhenti pantau</button></form>
+{% endblock %}
+{% block scripts %}<script>document.getElementById('refForm')?.addEventListener('submit', e => { const b = e.target.querySelector('button'); b.disabled = true; b.textContent = 'Memperbarui…'; });</script>{% endblock %}

@@ -104,6 +104,45 @@ CREATE TABLE IF NOT EXISTS ads (
     last_seen TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS creators (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE,
+    nickname TEXT,
+    avatar TEXT,
+    followers INTEGER,
+    total_likes INTEGER,
+    video_count INTEGER,
+    source TEXT,                          -- manual / dari produk
+    source_product INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    note TEXT,
+    last_scraped TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS creator_videos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id TEXT UNIQUE,
+    creator_id INTEGER REFERENCES creators(id) ON DELETE CASCADE,
+    caption TEXT,
+    posted_at TEXT,
+    views INTEGER, likes INTEGER, comments INTEGER, shares INTEGER, saves INTEGER,
+    duration REAL,
+    cover TEXT,
+    url TEXT,
+    hashtags TEXT,
+    has_product INTEGER,
+    product_ref INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    product_hint TEXT,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS creator_snaps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    creator_id INTEGER REFERENCES creators(id) ON DELETE CASCADE,
+    followers INTEGER,
+    taken_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     level TEXT,
@@ -163,6 +202,10 @@ DEFAULT_SETTINGS = {
     "delete_after_upload": "1",
     "apify_ads_actor": "lergassy~tiktok-top-ads-scraper",
     "apify_ads_input": '{"country": "ID", "period": 7, "keyword": "{keyword}", "maxItems": 100}',
+    "apify_creator_actor": "clockworks~tiktok-scraper",
+    "apify_creator_input": '{"profiles": ["{username}"], "resultsPerPage": 30, "shouldDownloadVideos": false, "shouldDownloadCovers": false}',
+    "apify_affiliate_actor": "george.the.developer~tiktok-shop-affiliate-sales-scraper",
+    "apify_affiliate_input": '{"productUrl": "{url}"}',
     "auto_refresh": "1",
     "auto_refresh_time": "06:00",
     "last_auto_refresh": "",

@@ -93,14 +93,17 @@ def normalize(item):
     return out
 
 
-def _apify(actor_key, input_key, keyword):
+def _apify(actor_key, input_key, keyword, extra=None):
     token = db.get_setting("apify_token")
     actor = db.get_setting(actor_key).replace("/", "~")
     if not token:
         raise ResearchError("Token Apify belum diisi di Pengaturan.")
     template = db.get_setting(input_key)
     try:
-        body = json.loads(template.replace("{keyword}", (keyword or "").replace('"', "'")))
+        filled = template.replace("{keyword}", (keyword or "").replace('"', "'"))
+        for k, v in (extra or {}).items():
+            filled = filled.replace("{" + k + "}", str(v).replace('"', "'"))
+        body = json.loads(filled)
     except ValueError:
         raise ResearchError("Format input Apify di Pengaturan bukan JSON yang valid.")
     if not keyword:  # kata kunci kosong = ambil semua iklan teratas

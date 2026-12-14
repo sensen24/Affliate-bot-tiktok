@@ -58,6 +58,12 @@
         <div class="field"><label>Input Radar Iklan (JSON)</label><textarea name="apify_ads_input" style="font-family:ui-monospace,monospace;font-size:13px">{{ s.apify_ads_input }}</textarea></div>
       </div>
       <div class="form2">
+        {{ inp('apify_creator_actor', 'Actor video afiliator', 'Contoh: <code>clockworks~tiktok-scraper</code> (ambil video dari profil).') }}
+        <div class="field"><label>Input actor afiliator (JSON)</label><textarea name="apify_creator_input" style="font-family:ui-monospace,monospace;font-size:13px">{{ s.apify_creator_input }}</textarea><div class="hint"><code>{username}</code> diganti username.</div></div>
+        {{ inp('apify_affiliate_actor', 'Actor "siapa yang promosi produk"', 'Contoh: <code>george.the.developer~tiktok-shop-affiliate-sales-scraper</code>.') }}
+        <div class="field"><label>Input actor promotor (JSON)</label><textarea name="apify_affiliate_input" style="font-family:ui-monospace,monospace;font-size:13px">{{ s.apify_affiliate_input }}</textarea><div class="hint"><code>{url}</code> diganti link produk.</div></div>
+      </div>
+      <div class="form2">
         <label class="check"><input type="checkbox" name="auto_refresh" {{ 'checked' if s.auto_refresh == '1' }}> Perbarui data produk & iklan otomatis tiap hari</label>
         {{ inp('auto_refresh_time', 'Jam pembaruan otomatis (WIB)', 'Biaya Apify ikut terpakai tiap hari.', type='time') }}
       </div>
