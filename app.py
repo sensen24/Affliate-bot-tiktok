@@ -707,8 +707,8 @@ def settings():
             v = request.form.get(k, "").strip()
             if k in ("delete_after_upload", "auto_refresh"):
                 v = "1" if request.form.get(k) else "0"
-            if k in SECRET_KEYS and v == "••••••••":
-                continue
+            if k in SECRET_KEYS and v.startswith("••••"):
+                continue  # tidak diubah
             if k == "base_url" and v:
                 v = v.rstrip("/")
                 if v.startswith("http://") and "localhost" not in v and "127.0.0.1" not in v:
@@ -722,7 +722,7 @@ def settings():
         flash("Pengaturan disimpan.", "ok")
         return redirect(url_for("settings"))
     values = {k: db.get_setting(k) for k in SETTING_KEYS}
-    masked = {k: ("••••••••" if values[k] and k in SECRET_KEYS else values[k]) for k in values}
+    masked = {k: (("••••" + values[k][-4:]) if values[k] and k in SECRET_KEYS else values[k]) for k in values}
     env_locked = {k for k in SETTING_KEYS if os.environ.get(k.upper())}
     if not values["base_url"]:
         masked["base_url_hint"] = request.host_url.rstrip("/")

@@ -3,7 +3,10 @@
 {% macro inp(key, label, hint='', type='text', ph='') -%}
 <div class="field">
   <label>{{ label }}{% if key in env_locked %} <small>(dari Railway)</small>{% endif %}</label>
-  <input type="{{ type }}" name="{{ key }}" value="{{ s[key] }}" placeholder="{{ ph }}" {{ 'disabled' if key in env_locked }}>
+  <input type="{{ 'text' if type == 'password' else type }}" name="{{ key }}" value="{{ s[key] }}" placeholder="{{ ph }}"
+    autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore
+    {{ 'disabled' if key in env_locked }}>
+  {% if type == 'password' and s[key] %}<div class="hint">Tersimpan: berakhiran <b>{{ s[key][-4:] }}</b>. Hapus lalu tempel token baru untuk mengganti.</div>{% endif %}
   {% if hint %}<div class="hint">{{ hint|safe }}</div>{% endif %}
 </div>
 {%- endmacro %}
