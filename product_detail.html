@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% from "_macros.html" import laku, iklan, score %}
+{% block title %}{{ p.name[:40] }}{% endblock %}
+{% block body %}
+<div class="top">
+  <div style="display:flex;gap:14px;align-items:center;min-width:0">
+    {% if p.image %}<img class="thumb" style="width:64px;height:64px" src="{{ p.image }}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'" alt="">{% else %}<span class="thumb" style="width:64px;height:64px">🛍</span>{% endif %}
+    <div style="min-width:0">
+      <a href="{{ url_for('products') }}" class="muted" style="font-size:13px;text-decoration:none">← Riset Produk</a>
+      <h1 style="font-size:20px">{{ p.name }}</h1>
+      <p>{{ p.shop_name or 'Toko tidak diketahui' }}{% if p.url %} · <a href="{{ p.url }}" target="_blank" rel="noopener">Buka produk ↗</a>{% endif %}</p>
+    </div>
+  </div>
+  <div class="row">
+    <form method="post" action="{{ url_for('product_update', pid=p.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="favorite" value="{{ 0 if p.favorite else 1 }}"><button class="btn">{{ '★ Favorit' if p.favorite else '☆ Jadikan favorit' }}</button></form>
+    <a class="btn pri" href="{{ url_for('videos', product=p.id) }}">+ Tambah video produk ini</a>
+  </div>
+</div>
+
+<div class="grid g4">
+  <div class="card stat hl"><div class="k">Skor rekomendasi</div><div class="v">{{ p.a.score }}/100</div><div class="s">{{ p.a.label }}{% if p.a.trend %} · tren {{ p.a.trend }}{% endif %}</div></div>
+  <div class="card stat"><div class="k">Terjual per hari</div><div class="v">{{ angka(p.a.per_day) if p.a.per_day is not none else '–' }}</div><div class="s">{{ 'butuh ≥2 data' if p.a.per_day is none else 'dari riwayat data' }}</div></div>
+  <div class="card stat"><div class="k">Total terjual</div><div class="v">{{ angka(p.sold) }}</div><div class="s">{{ rupiah(p.price) }} · ⭐ {{ p.rating or '–' }} ({{ angka(p.reviews) }} ulasan)</div></div>
+  <div class="card stat"><div class="k">Komisi</div><div class="v">{{ ('%.0f'|format(p.commission) ~ '%') if p.commission is not none else '–' }}</div><div class="s">{{ angka(p.creators) }} kreator ikut promosi</div></div>
+</div>
+
+<div class="grid g2" style="margin-top:16px">
+  <div class="card">
+    <div class="card-h"><h2>Riwayat penjualan</h2><small>{{ p.history|length }} data</small></div>
+    <div class="card-b">
+      {% set vals = p.history|map(attribute='sold')|select('number')|list %}
+      {% if vals|length >= 2 %}
+        {% set lo = vals|min %}{% set hi = vals|max %}{% set rng = (hi - lo) or 1 %}
+        <svg viewBox="0 0 600 200" style="width:100%;height:auto">
+          {% for i in range(5) %}<line x1="0" x2="600" y1="{{ 10 + i*45 }}" y2="{{ 10 + i*45 }}" stroke="#eee"/>{% endfor %}
+          <polyline fill="rgba(254,44,85,.08)" stroke="none" points="0,190 {% for v in vals %}{{ loop.index0 * 600 / (vals|length - 1) }},{{ 190 - (v - lo) / rng * 170 }} {% endfor %}600,190"/>
+          <polyline fill="none" stroke="#fe2c55" stroke-width="3" stroke-linejoin="round" points="{% for v in vals %}{{ loop.index0 * 600 / (vals|length - 1) }},{{ 190 - (v - lo) / rng * 170 }} {% endfor %}"/>
+        </svg>
+        <div class="row" style="justify-content:space-between"><small>{{ local(p.history[0].taken_at) }} · {{ angka(lo) }}</small><small>{{ local(p.history[-1].taken_at) }} · {{ angka(hi) }}</small></div>
+      {% else %}
+        <div class="empty">Grafik muncul setelah data diperbarui minimal 2 kali.<br>Tekan "Perbarui semua data" di halaman Riset besok, atau isi angka terjual terbaru di bawah.</div>
+      {% endif %}
+      <form method="post" action="{{ url_for('product_update', pid=p.id) }}" class="row" style="margin-top:12px">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input class="grow" name="sold" inputmode="numeric" placeholder="Catat jumlah terjual saat ini (manual)">
+        <button class="btn">Catat</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="stack">
+    <div class="card">
+      <div class="card-h"><h2>Iklan penjual</h2>{{ iklan(p) }}</div>
+      <div class="card-b">
+        <p style="margin:0 0 12px;color:var(--ink-2);font-size:13.5px">TikTok tidak membuka data iklan toko Indonesia lewat API. Status <b>auto</b> muncul kalau scraper Apify memberi sinyal iklan. Kalau tidak ada, cek cepat di bawah: cari video produk ini, lalu lihat apakah ada label <b>Bersponsor</b>/<b>Iklan</b>.</p>
+        <div class="stack" style="--gap:8px">
+          {% for label, url in links.items() %}<a class="btn" style="width:100%;justify-content:space-between" href="{{ url }}" target="_blank" rel="noopener">{{ label }} <span>↗</span></a>{% endfor %}
+        </div>
+        <form method="post" action="{{ url_for('product_update', pid=p.id) }}" class="row" style="margin-top:14px">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <span class="muted" style="font-size:13px">Tandai:</span>
+          <button class="btn sm" name="ad_status" value="ya">Pakai iklan</button>
+          <button class="btn sm" name="ad_status" value="tidak">Tanpa iklan</button>
+          <button class="btn sm ghost" name="ad_status" value="belum">Reset</button>
+        </form>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-h"><h2>Catatan</h2></div>
+      <form class="card-b" method="post" action="{{ url_for('product_update', pid=p.id) }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <textarea name="note" placeholder="Mis. hook yang cocok, sampel sudah diminta, dll.">{{ p.note or '' }}</textarea>
+        <div class="row" style="justify-content:space-between;margin-top:10px">
+          <button class="btn">Simpan catatan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <div class="card-h"><h2>Video untuk produk ini</h2><small>{{ videos|length }}</small></div>
+  <table class="tbl cards">
+    <tbody>
+    {% for v in videos %}
+    <tr><td class="full ellipsis">{{ v.original_name }}</td><td>@{{ v.username or '-' }}</td><td>{{ local(v.scheduled_at) }}</td><td><span class="badge st-{{ v.status }}">{{ STATUS_LABEL[v.status] }}</span></td></tr>
+    {% else %}<tr><td class="empty full">Belum ada video.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<form method="post" action="{{ url_for('product_update', pid=p.id) }}" style="margin-top:16px" onsubmit="return confirm('Hapus produk ini?')">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn danger sm" name="delete" value="1">Hapus produk</button>
+</form>
+{% endblock %}

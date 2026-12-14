@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block body %}
+<div class="top">
+  <div>
+    <h1>Dashboard</h1>
+    <p>Mode upload: <b>{{ 'Draf ke inbox (pasang keranjang di app)' if mode == 'inbox' else 'Posting langsung' }}</b> · kapasitas {{ capacity }} video/hari dari {{ accounts|selectattr('active')|list|length }} akun</p>
+  </div>
+  <div class="row">
+    <a class="btn" href="{{ url_for('products') }}">Riset produk</a>
+    <a class="btn pri" href="{{ url_for('videos') }}">+ Tambah video</a>
+  </div>
+</div>
+
+{% if not (setup.tiktok and setup.akun and setup.apify) %}
+<div class="card" style="margin-bottom:16px">
+  <div class="card-h"><h2>Langkah awal</h2><small>Selesaikan sekali saja</small></div>
+  <div class="card-b steps">
+    <a class="step {{ 'done' if setup.tiktok }}" href="{{ url_for('settings') }}"><span class="ic">✓</span>Isi Client Key, Secret & URL web dari TikTok for Developers</a>
+    <a class="step {{ 'done' if setup.akun }}" href="{{ url_for('accounts') }}"><span class="ic">✓</span>Hubungkan akun TikTok affiliate</a>
+    <a class="step {{ 'done' if setup.apify }}" href="{{ url_for('settings') }}"><span class="ic">✓</span>Isi token Apify untuk riset produk</a>
+    <a class="step {{ 'done' if setup.telegram }}" href="{{ url_for('settings') }}"><span class="ic">✓</span>(Opsional) Notifikasi Telegram saat draf siap dipasang keranjang</a>
+  </div>
+</div>
+{% endif %}
+
+<div class="grid g4">
+  <div class="card stat hl"><div class="k">Perlu keranjang</div><div class="v">{{ counts.get('di_inbox', 0) }}</div><div class="s">draf menunggu di inbox TikTok</div></div>
+  <div class="card stat"><div class="k">Terjadwal</div><div class="v">{{ counts.get('terjadwal', 0) }}</div><div class="s">{{ counts.get('baru', 0) }} belum dijadwal</div></div>
+  <div class="card stat"><div class="k">Terposting</div><div class="v">{{ counts.get('terposting', 0) }}</div><div class="s">total sepanjang waktu</div></div>
+  <div class="card stat"><div class="k">Gagal</div><div class="v" style="color:{{ 'var(--bad)' if counts.get('gagal') else 'inherit' }}">{{ counts.get('gagal', 0) }}</div><div class="s">{{ n_products }} produk di riset</div></div>
+</div>
+
+<div class="grid g2" style="margin-top:16px">
+  <div class="card">
+    <div class="card-h"><h2>Jadwal hari ini</h2><small>{{ today_jobs|length }} video</small></div>
+    <div class="card-b">
+      {% if today_jobs %}
+      <div class="timeline">
+        {% for v in today_jobs[:12] %}
+        <div class="tl">
+          <div class="t">{{ local(v.scheduled_at, '%H:%M') }}</div>
+          <div style="min-width:0">
+            <div class="ellipsis" style="font-weight:650">{{ v.product_name or v.original_name }}</div>
+            <small>@{{ v.username or '-' }} · {{ (v.caption or '')[:60] }}</small>
+          </div>
+          <span class="badge st-{{ v.status }}"><span class="dot"></span>{{ STATUS_LABEL[v.status] }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% if today_jobs|length > 12 %}<a class="btn sm" style="margin-top:10px" href="{{ url_for('videos', status='terjadwal') }}">Lihat semua {{ today_jobs|length }} jadwal →</a>{% endif %}
+      {% else %}<div class="empty">Belum ada jadwal hari ini.<br><a href="{{ url_for('videos') }}">Tambah & jadwalkan video →</a></div>{% endif %}
+    </div>
+  </div>
+
+  <div class="stack">
+    <div class="card">
+      <div class="card-h"><h2>Draf siap dipasang keranjang</h2></div>
+      <div class="card-b">
+        {% if inbox %}
+          {% for v in inbox[:6] %}
+          <div class="tl" style="grid-template-columns:1fr auto">
+            <div style="min-width:0"><div class="ellipsis" style="font-weight:650">🛒 {{ v.product_name or '-' }}</div><small>@{{ v.username }} · {{ local(v.done_at) }}</small></div>
+            <form method="post" action="{{ url_for('videos_action') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids" value="{{ v.id }}"><button class="btn sm" name="action" value="selesai">Sudah post</button></form>
+          </div>
+          {% endfor %}
+          <p class="muted" style="margin:10px 0 0;font-size:12.5px">Di TikTok: Inbox → notifikasi draf → Tambah link → Produk → pilih produk → Post.</p>
+        {% else %}<div class="empty">Tidak ada draf yang menunggu.</div>{% endif %}
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-h"><h2>Aktivitas</h2></div>
+      <div class="card-b log">
+        {% for l in logs %}<div><small>{{ local(l.created_at) }}</small><span class="{{ l.level }}">{{ l.message }}</span></div>{% else %}<span class="muted">Belum ada aktivitas.</span>{% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

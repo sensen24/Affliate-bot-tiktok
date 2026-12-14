@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Pengaturan{% endblock %}
+{% macro inp(key, label, hint='', type='text', ph='') -%}
+<div class="field">
+  <label>{{ label }}{% if key in env_locked %} <small>(dari Railway)</small>{% endif %}</label>
+  <input type="{{ type }}" name="{{ key }}" value="{{ s[key] }}" placeholder="{{ ph }}" {{ 'disabled' if key in env_locked }}>
+  {% if hint %}<div class="hint">{{ hint|safe }}</div>{% endif %}
+</div>
+{%- endmacro %}
+{% block body %}
+<div class="top"><div><h1>Pengaturan</h1><p>Kunci API, jadwal posting, dan notifikasi.</p></div></div>
+
+<form method="post" class="stack">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+
+  <div class="card">
+    <div class="card-h"><h2>TikTok for Developers</h2><a class="btn sm" href="https://developers.tiktok.com/apps" target="_blank" rel="noopener">Buka portal ↗</a></div>
+    <div class="card-b form2">
+      {{ inp('tiktok_client_key', 'Client Key') }}
+      {{ inp('tiktok_client_secret', 'Client Secret', type='password') }}
+      {{ inp('base_url', 'URL web ini', 'Alamat publik dari Railway, mis. <code>https://affiliatepro.up.railway.app</code>', ph=s.get('base_url_hint', '')) }}
+      <div class="field">
+        <label>Mode upload</label>
+        <select name="post_mode">
+          <option value="inbox" {{ 'selected' if s.post_mode == 'inbox' }}>Draf ke inbox (disarankan — keranjang dipasang di app)</option>
+          <option value="direct" {{ 'selected' if s.post_mode == 'direct' }}>Posting langsung (tanpa keranjang; privat sebelum lolos audit)</option>
+        </select>
+        <div class="hint">Keranjang kuning hanya bisa dipasang dari aplikasi TikTok, jadi mode draf adalah satu-satunya cara agar setiap video tetap punya keranjang.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h2>Jadwal posting</h2></div>
+    <div class="card-b form2">
+      {{ inp('window_start', 'Mulai posting (WIB)', type='time') }}
+      {{ inp('window_end', 'Selesai posting (WIB)', type='time') }}
+      {{ inp('default_daily_limit', 'Batas video per akun per hari (akun baru)', 'Maks. sekitar 15 sesuai aturan TikTok.', type='number') }}
+      {{ inp('min_gap_minutes', 'Jeda minimal antarvideo (menit)', type='number') }}
+      <label class="check"><input type="checkbox" name="delete_after_upload" {{ 'checked' if s.delete_after_upload == '1' }}> Hapus file dari server setelah terkirim (hemat penyimpanan)</label>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h2>Riset produk (Apify)</h2><a class="btn sm" href="https://console.apify.com/settings/integrations" target="_blank" rel="noopener">Ambil token ↗</a></div>
+    <div class="card-b">
+      <div class="form2">
+        {{ inp('apify_token', 'Token API Apify', type='password') }}
+        {{ inp('apify_actor', 'Actor (scraper)', 'Format <code>pemilik~nama</code>. Pastikan actor mendukung TikTok Shop Indonesia.') }}
+      </div>
+      <div class="field">
+        <label>Input Apify (JSON)</label>
+        <textarea name="apify_input" style="font-family:ui-monospace,monospace;font-size:13px">{{ s.apify_input }}</textarea>
+        <div class="hint"><code>{keyword}</code> diganti kata kunci pencarian. Sesuaikan dengan contoh input di halaman actor Apify.</div>
+      </div>
+      <div class="form2">
+        {{ inp('hot_threshold', 'Terjual/hari untuk "Sangat laku"', type='number') }}
+        {{ inp('good_threshold', 'Terjual/hari untuk "Laku"', type='number') }}
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h2>Notifikasi Telegram</h2></div>
+    <div class="card-b form2">
+      {{ inp('telegram_bot_token', 'Token bot (dari @BotFather)', type='password') }}
+      {{ inp('telegram_chat_id', 'Chat ID Anda', 'Kirim pesan ke bot Anda, lalu cek ID lewat @userinfobot.') }}
+    </div>
+  </div>
+
+  <div class="row"><button class="btn pri">Simpan pengaturan</button></div>
+</form>
+<form method="post" action="{{ url_for('test_telegram') }}" style="margin-top:10px"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">Kirim tes Telegram</button></form>
+{% endblock %}

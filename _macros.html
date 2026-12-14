@@ -1,0 +1,18 @@
+{% macro laku(a) -%}
+{%- set base = a.label.rstrip('*') -%}
+{%- set cls = {'Sangat laku':'hot','Laku':'good','Sedang':'mid','Sepi':'low'}[base] -%}
+<span class="badge {{ cls }}" title="{{ 'Perkiraan dari total terjual — perbarui data besok untuk melihat penjualan per hari' if a.estimated else 'Dihitung dari kenaikan jumlah terjual' }}">{{ a.label }}</span>
+{%- endmacro %}
+
+{% macro iklan(p) -%}
+{%- set t = {'ya':'Pakai iklan','tidak':'Tanpa iklan','belum':'Belum dicek'} -%}
+<span class="badge ad-{{ p.ad_status or 'belum' }}">{{ t[p.ad_status or 'belum'] }}{% if p.ad_source == 'otomatis' %} · auto{% endif %}</span>
+{%- endmacro %}
+
+{% macro score(n) -%}
+<span class="score" style="--p:{{ n }}" title="Skor rekomendasi 0-100"><span>{{ n }}</span></span>
+{%- endmacro %}
+
+{% macro spark(p) -%}
+{% if p.spark %}<svg class="spark" viewBox="0 0 90 28"><polyline points="{{ p.spark }}" fill="none" stroke="#fe2c55" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>{% else %}<small>–</small>{% endif %}
+{%- endmacro %}

@@ -1,0 +1,498 @@
+"""AffiliatePro — panel riset produk & antrean upload video TikTok affiliate."""
+import os
+import secrets
+import uuid
+from datetime import datetime, timedelta, timezone
+from functools import wraps
+
+from flask import (Flask, abort, flash, jsonify, redirect, render_template, request,
+                   send_from_directory, session, url_for)
+
+import db
+import research
+import scheduler
+import tiktok
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+app = Flask(__name__, template_folder=BASE, static_folder=None)
+STATIC_FILES = {"style.css", "app.js"}
+
+
+def _static(filename):
+    if filename not in STATIC_FILES:
+        abort(404)
+    return send_from_directory(BASE, filename)
+
+
+app.add_url_rule("/static/<path:filename>", endpoint="static", view_func=_static)
+app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024 * 1024  # 4 GB per kiriman
+app.permanent_session_lifetime = timedelta(days=30)
+
+ALLOWED = {".mp4", ".mov", ".webm"}
+STATUS_LABEL = {
+    "baru": "Belum dijadwal", "terjadwal": "Terjadwal", "mengunggah": "Mengunggah",
+    "diproses": "Diproses TikTok", "di_inbox": "Di inbox (pasang keranjang)",
+    "terposting": "Terposting", "gagal": "Gagal",
+}
+
+db.init()
+
+
+@app.context_processor
+def helpers():
+    def local(ts, fmt="%d %b %H:%M"):
+        if not ts:
+            return "-"
+        dt = datetime.fromisoformat(str(ts).replace(" ", "T"))
+        if not dt.tzinfo:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(scheduler.TZ).strftime(fmt)
+
+    def rupiah(v):
+        return "-" if v is None else "Rp" + f"{v:,.0f}".replace(",", ".")
+
+    def angka(v):
+        if v is None:
+            return "-"
+        v = float(v)
+        if v >= 1_000_000:
+            return f"{v / 1_000_000:.1f}jt".replace(".", ",")
+        if v >= 1000:
+            return f"{v / 1000:.1f}rb".replace(".", ",")
+        return f"{v:.0f}"
+
+    return {"local": local, "rupiah": rupiah, "angka": angka, "STATUS_LABEL": STATUS_LABEL,
+            "csrf": session.get("csrf", "")}
+
+
+def login_required(f):
+    @wraps(f)
+    def wrapper(*a, **kw):
+        if not session.get("ok"):
+            return redirect(url_for("login", next=request.path))
+        if request.method == "POST" and request.form.get("csrf", request.headers.get("X-CSRF")) \
+                != session.get("csrf"):
+            abort(400, "Token formulir tidak valid, muat ulang halaman.")
+        return f(*a, **kw)
+    return wrapper
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    password = os.environ.get("ADMIN_PASSWORD", "admin123")
+    if request.method == "POST":
+        if secrets.compare_digest(request.form.get("password", ""), password):
+            session.permanent = True
+            session["ok"] = True
+            session["csrf"] = secrets.token_hex(16)
+            return redirect(request.args.get("next") or url_for("dashboard"))
+        flash("Kata sandi salah.", "error")
+    return render_template("login.html", default_pw=password == "admin123")
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+# ---------- Dashboard ----------
+
+@app.route("/")
+@login_required
+def dashboard():
+    today = datetime.now(scheduler.TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    t0 = today.astimezone(timezone.utc).isoformat()
+    t1 = (today + timedelta(days=1)).astimezone(timezone.utc).isoformat()
+    with db.db() as c:
+        counts = {r["status"]: r["n"] for r in
+                  c.execute("SELECT status, COUNT(*) n FROM videos GROUP BY status")}
+        today_jobs = c.execute(
+            """SELECT v.*, a.username FROM videos v LEFT JOIN accounts a ON a.id=v.account_id
+               WHERE v.scheduled_at>=? AND v.scheduled_at<? ORDER BY v.scheduled_at""",
+            (t0, t1)).fetchall()
+        inbox = c.execute(
+            """SELECT v.*, a.username FROM videos v LEFT JOIN accounts a ON a.id=v.account_id
+               WHERE v.status='di_inbox' ORDER BY v.done_at DESC LIMIT 20""").fetchall()
+        accounts = c.execute("SELECT * FROM accounts ORDER BY id").fetchall()
+        logs = c.execute("SELECT * FROM logs ORDER BY id DESC LIMIT 12").fetchall()
+        n_products = c.execute("SELECT COUNT(*) FROM products").fetchone()[0]
+    capacity = sum((a["daily_limit"] or 0) for a in accounts if a["active"])
+    setup = {
+        "tiktok": bool(db.get_setting("tiktok_client_key") and db.get_setting("base_url")),
+        "akun": bool(accounts),
+        "apify": bool(db.get_setting("apify_token")),
+        "telegram": bool(db.get_setting("telegram_bot_token")),
+    }
+    return render_template("dashboard.html", counts=counts, today_jobs=today_jobs, inbox=inbox,
+                           accounts=accounts, logs=logs, capacity=capacity, setup=setup,
+                           n_products=n_products, mode=db.get_setting("post_mode"))
+
+
+# ---------- Riset produk ----------
+
+def _product_rows(where="1=1", args=(), sort="score"):
+    with db.db() as c:
+        products = [dict(r) for r in c.execute(f"SELECT * FROM products WHERE {where}", args)]
+        snaps = {}
+        for r in c.execute("SELECT product_ref, sold, taken_at FROM snapshots ORDER BY taken_at"):
+            snaps.setdefault(r["product_ref"], []).append(dict(r))
+    for p in products:
+        p["a"] = research.analyze(p, snaps.get(p["id"], []))
+        p["history"] = snaps.get(p["id"], [])
+        vals = [s["sold"] for s in p["history"] if s["sold"] is not None][-20:]
+        if len(vals) >= 2:
+            lo, hi = min(vals), max(vals)
+            rng = (hi - lo) or 1
+            p["spark"] = " ".join(f"{i * 88 / (len(vals) - 1) + 1:.1f},{26 - (v - lo) / rng * 24:.1f}"
+                                  for i, v in enumerate(vals))
+        else:
+            p["spark"] = None
+    keys = {
+        "score": lambda p: -p["a"]["score"],
+        "laku": lambda p: -(p["a"]["per_day"] if p["a"]["per_day"] is not None else (p["sold"] or 0) / 1000),
+        "terjual": lambda p: -(p["sold"] or 0),
+        "komisi": lambda p: -(p["commission"] or 0),
+        "baru": lambda p: -p["id"],
+    }
+    products.sort(key=keys.get(sort, keys["score"]))
+    return products
+
+
+@app.route("/produk")
+@login_required
+def products():
+    q = request.args.get("q", "").strip()
+    sort = request.args.get("sort", "score")
+    iklan = request.args.get("iklan", "")
+    fav = request.args.get("fav") == "1"
+    where, args = ["1=1"], []
+    if q:
+        where.append("(name LIKE ? OR shop_name LIKE ? OR keyword LIKE ?)")
+        args += [f"%{q}%"] * 3
+    if iklan in ("ya", "tidak", "belum"):
+        where.append("ad_status=?")
+        args.append(iklan)
+    if fav:
+        where.append("favorite=1")
+    rows = _product_rows(" AND ".join(where), args, sort)
+    keywords = []
+    with db.db() as c:
+        keywords = [r[0] for r in c.execute(
+            "SELECT DISTINCT keyword FROM products WHERE keyword IS NOT NULL ORDER BY id DESC LIMIT 12")]
+    return render_template("products.html", products=rows, q=q, sort=sort, iklan=iklan, fav=fav,
+                           keywords=keywords, has_apify=bool(db.get_setting("apify_token")))
+
+
+@app.route("/produk/cari", methods=["POST"])
+@login_required
+def products_search():
+    kw = request.form.get("keyword", "").strip()
+    if not kw:
+        flash("Isi kata kunci produk dulu.", "error")
+        return redirect(url_for("products"))
+    try:
+        n = research.search(kw)
+        flash(f"{n} produk untuk '{kw}' berhasil diperbarui.", "ok")
+    except research.ResearchError as e:
+        flash(str(e), "error")
+    return redirect(url_for("products", q=kw))
+
+
+@app.route("/produk/refresh", methods=["POST"])
+@login_required
+def products_refresh():
+    """Ambil ulang semua kata kunci agar riwayat penjualan (volume/hari) terbentuk."""
+    with db.db() as c:
+        kws = [r[0] for r in c.execute("SELECT DISTINCT keyword FROM products WHERE keyword IS NOT NULL")]
+    total, errors = 0, []
+    for kw in kws:
+        try:
+            total += research.search(kw)
+        except research.ResearchError as e:
+            errors.append(str(e))
+            break
+    flash(f"Diperbarui: {total} produk dari {len(kws)} kata kunci." if not errors else errors[0],
+          "error" if errors else "ok")
+    return redirect(url_for("products"))
+
+
+@app.route("/produk/tambah", methods=["POST"])
+@login_required
+def products_add():
+    f = request.form
+    item = {k: f.get(k) for k in ("name", "url", "price", "sold", "commission", "shop_name", "rating")}
+    if not item["name"]:
+        flash("Nama produk wajib diisi.", "error")
+    else:
+        research.save_items([item], "manual")
+        flash("Produk ditambahkan.", "ok")
+    return redirect(url_for("products"))
+
+
+@app.route("/produk/<int:pid>")
+@login_required
+def product_detail(pid):
+    rows = _product_rows("id=?", (pid,))
+    if not rows:
+        abort(404)
+    p = rows[0]
+    with db.db() as c:
+        vids = c.execute("""SELECT v.*, a.username FROM videos v LEFT JOIN accounts a ON a.id=v.account_id
+                            WHERE product_ref=? ORDER BY v.id DESC""", (pid,)).fetchall()
+    return render_template("product_detail.html", p=p, videos=vids, links=research.ad_check_links(p))
+
+
+@app.route("/produk/<int:pid>/ubah", methods=["POST"])
+@login_required
+def product_update(pid):
+    f = request.form
+    with db.db() as c:
+        if "ad_status" in f:
+            c.execute("UPDATE products SET ad_status=?, ad_source='manual' WHERE id=?",
+                      (f["ad_status"], pid))
+        if "favorite" in f:
+            c.execute("UPDATE products SET favorite=? WHERE id=?", (int(f["favorite"]), pid))
+        if "note" in f:
+            c.execute("UPDATE products SET note=? WHERE id=?", (f["note"], pid))
+        if "sold" in f and f["sold"].strip():
+            sold = int(float(f["sold"]))
+            c.execute("UPDATE products SET sold=? WHERE id=?", (sold, pid))
+            c.execute("INSERT INTO snapshots(product_ref, sold) VALUES(?,?)", (pid, sold))
+        if f.get("delete") == "1":
+            c.execute("DELETE FROM products WHERE id=?", (pid,))
+            flash("Produk dihapus.", "ok")
+            return redirect(url_for("products"))
+    if request.headers.get("X-Requested-With") == "fetch":
+        return jsonify(ok=True)
+    return redirect(request.referrer or url_for("product_detail", pid=pid))
+
+
+# ---------- Antrean video ----------
+
+@app.route("/video")
+@login_required
+def videos():
+    status = request.args.get("status", "")
+    with db.db() as c:
+        q = """SELECT v.*, a.username FROM videos v LEFT JOIN accounts a ON a.id=v.account_id"""
+        args = []
+        if status:
+            q += " WHERE v.status=?"
+            args.append(status)
+        q += " ORDER BY CASE v.status WHEN 'baru' THEN 0 WHEN 'gagal' THEN 1 ELSE 2 END, " \
+             "v.scheduled_at IS NULL, v.scheduled_at, v.id DESC LIMIT 500"
+        rows = c.execute(q, args).fetchall()
+        accounts = c.execute("SELECT * FROM accounts WHERE active=1 ORDER BY id").fetchall()
+        counts = {r["status"]: r["n"] for r in
+                  c.execute("SELECT status, COUNT(*) n FROM videos GROUP BY status")}
+    prods = _product_rows(sort="score")[:300]
+    return render_template("videos.html", videos=rows, accounts=accounts, products=prods,
+                           status=status, counts=counts, mode=db.get_setting("post_mode"))
+
+
+@app.route("/video/unggah", methods=["POST"])
+@login_required
+def videos_upload():
+    files = request.files.getlist("files")
+    caption = request.form.get("caption", "").strip()
+    pref = request.form.get("product_ref") or None
+    account = request.form.get("account_id") or None
+    pname, plink = request.form.get("product_name", "").strip(), request.form.get("product_link", "").strip()
+    if pref:
+        with db.db() as c:
+            p = c.execute("SELECT name, url FROM products WHERE id=?", (pref,)).fetchone()
+        if p:
+            pname, plink = pname or p["name"], plink or (p["url"] or "")
+    added = 0
+    for f in files:
+        ext = os.path.splitext(f.filename or "")[1].lower()
+        if ext not in ALLOWED:
+            continue
+        name = f"{uuid.uuid4().hex}{ext}"
+        path = os.path.join(db.VIDEO_DIR, name)
+        f.save(path)
+        with db.db() as c:
+            c.execute("""INSERT INTO videos(filename, original_name, size, caption, product_ref,
+                         product_name, product_link, account_id) VALUES(?,?,?,?,?,?,?,?)""",
+                      (name, f.filename, os.path.getsize(path), caption, pref, pname, plink, account))
+        added += 1
+    if request.headers.get("X-Requested-With") == "fetch":
+        return jsonify(added=added)
+    flash(f"{added} video ditambahkan ke antrean." if added else "Tidak ada file video yang valid.",
+          "ok" if added else "error")
+    return redirect(url_for("videos"))
+
+
+@app.route("/video/jadwalkan", methods=["POST"])
+@login_required
+def videos_schedule():
+    ids = [int(i) for i in request.form.getlist("ids")] or None
+    try:
+        n = scheduler.plan_schedule(ids)
+        flash(f"{n} video dijadwalkan merata ke akun & jam posting." if n else
+              "Tidak ada video baru untuk dijadwalkan.", "ok" if n else "error")
+    except ValueError as e:
+        flash(str(e), "error")
+    return redirect(url_for("videos"))
+
+
+@app.route("/video/aksi", methods=["POST"])
+@login_required
+def videos_action():
+    ids = [int(i) for i in request.form.getlist("ids")]
+    action = request.form.get("action")
+    if not ids:
+        flash("Pilih video dulu.", "error")
+        return redirect(url_for("videos"))
+    marks = ",".join("?" * len(ids))
+    with db.db() as c:
+        if action == "hapus":
+            for r in c.execute(f"SELECT filename FROM videos WHERE id IN ({marks})", ids).fetchall():
+                try:
+                    os.remove(os.path.join(db.VIDEO_DIR, r["filename"]))
+                except OSError:
+                    pass
+            c.execute(f"DELETE FROM videos WHERE id IN ({marks})", ids)
+        elif action == "batal":
+            c.execute(f"UPDATE videos SET status='baru', scheduled_at=NULL WHERE id IN ({marks}) "
+                      "AND status IN ('terjadwal','gagal')", ids)
+        elif action == "sekarang":
+            c.execute(f"UPDATE videos SET status='terjadwal', scheduled_at=?, attempts=0 WHERE id IN ({marks}) "
+                      "AND account_id IS NOT NULL AND status IN ('baru','terjadwal','gagal')",
+                      [datetime.now(timezone.utc).isoformat()] + ids)
+        elif action == "selesai":
+            c.execute(f"UPDATE videos SET status='terposting', done_at=CURRENT_TIMESTAMP "
+                      f"WHERE id IN ({marks}) AND status='di_inbox'", ids)
+    flash("Aksi diterapkan.", "ok")
+    return redirect(request.referrer or url_for("videos"))
+
+
+@app.route("/video/<int:vid>/ubah", methods=["POST"])
+@login_required
+def video_update(vid):
+    f = request.form
+    with db.db() as c:
+        c.execute("""UPDATE videos SET caption=?, product_name=?, product_link=?,
+                     account_id=COALESCE(?, account_id) WHERE id=?""",
+                  (f.get("caption", ""), f.get("product_name", ""), f.get("product_link", ""),
+                   f.get("account_id") or None, vid))
+    flash("Video diperbarui.", "ok")
+    return redirect(request.referrer or url_for("videos"))
+
+
+@app.route("/video/file/<path:name>")
+@login_required
+def video_file(name):
+    return send_from_directory(db.VIDEO_DIR, name)
+
+
+# ---------- Akun TikTok ----------
+
+@app.route("/akun")
+@login_required
+def accounts():
+    with db.db() as c:
+        rows = c.execute("""SELECT a.*, (SELECT COUNT(*) FROM videos v WHERE v.account_id=a.id
+                            AND v.status IN ('di_inbox','terposting')) AS sent
+                            FROM accounts a ORDER BY id""").fetchall()
+    ready = bool(db.get_setting("tiktok_client_key") and db.get_setting("tiktok_client_secret")
+                 and db.get_setting("base_url"))
+    return render_template("accounts.html", accounts=rows, ready=ready,
+                           redirect_uri=tiktok.redirect_uri() if db.get_setting("base_url") else "")
+
+
+@app.route("/akun/hubungkan")
+@login_required
+def account_connect():
+    state = secrets.token_urlsafe(16)
+    session["oauth_state"] = state
+    return redirect(tiktok.auth_url(state))
+
+
+@app.route("/tiktok/callback")
+@login_required
+def tiktok_callback():
+    if request.args.get("error"):
+        flash(f"TikTok menolak: {request.args.get('error_description') or request.args['error']}", "error")
+        return redirect(url_for("accounts"))
+    if request.args.get("state") != session.pop("oauth_state", None):
+        flash("Sesi login TikTok kedaluwarsa, coba lagi.", "error")
+        return redirect(url_for("accounts"))
+    try:
+        tok = tiktok.exchange_code(request.args.get("code", ""))
+        try:
+            user = tiktok.get_user(tok["access_token"])
+        except tiktok.TikTokError:
+            user = {}
+        tiktok.save_token(tok, user)
+        flash(f"Akun @{user.get('username') or user.get('display_name') or 'TikTok'} terhubung.", "ok")
+    except tiktok.TikTokError as e:
+        flash(str(e), "error")
+    return redirect(url_for("accounts"))
+
+
+@app.route("/akun/<int:aid>/ubah", methods=["POST"])
+@login_required
+def account_update(aid):
+    f = request.form
+    with db.db() as c:
+        if f.get("delete") == "1":
+            c.execute("DELETE FROM accounts WHERE id=?", (aid,))
+        else:
+            c.execute("UPDATE accounts SET daily_limit=?, active=? WHERE id=?",
+                      (max(1, min(25, int(f.get("daily_limit") or 15))), 1 if f.get("active") else 0, aid))
+    flash("Akun diperbarui.", "ok")
+    return redirect(url_for("accounts"))
+
+
+# ---------- Pengaturan ----------
+
+SETTING_KEYS = ["apify_token", "apify_actor", "apify_input", "tiktok_client_key", "tiktok_client_secret",
+                "base_url", "post_mode", "default_daily_limit", "window_start", "window_end",
+                "min_gap_minutes", "delete_after_upload", "telegram_bot_token", "telegram_chat_id",
+                "hot_threshold", "good_threshold"]
+SECRET_KEYS = {"apify_token", "tiktok_client_secret", "telegram_bot_token"}
+
+
+@app.route("/pengaturan", methods=["GET", "POST"])
+@login_required
+def settings():
+    if request.method == "POST":
+        for k in SETTING_KEYS:
+            if k not in request.form and k != "delete_after_upload":
+                continue
+            v = request.form.get(k, "").strip()
+            if k == "delete_after_upload":
+                v = "1" if request.form.get(k) else "0"
+            if k in SECRET_KEYS and v == "••••••••":
+                continue
+            db.set_setting(k, v)
+        flash("Pengaturan disimpan.", "ok")
+        return redirect(url_for("settings"))
+    values = {k: db.get_setting(k) for k in SETTING_KEYS}
+    masked = {k: ("••••••••" if values[k] and k in SECRET_KEYS else values[k]) for k in values}
+    env_locked = {k for k in SETTING_KEYS if os.environ.get(k.upper())}
+    if not values["base_url"]:
+        masked["base_url_hint"] = request.host_url.rstrip("/")
+    return render_template("settings.html", s=masked, env_locked=env_locked)
+
+
+@app.route("/pengaturan/tes-telegram", methods=["POST"])
+@login_required
+def test_telegram():
+    scheduler.notify("✅ Tes notifikasi AffiliatePro berhasil.")
+    flash("Pesan tes dikirim (cek Telegram Anda).", "ok")
+    return redirect(url_for("settings"))
+
+
+@app.route("/health")
+def health():
+    return {"ok": True}
+
+
+scheduler.start()
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8080)), debug=False)

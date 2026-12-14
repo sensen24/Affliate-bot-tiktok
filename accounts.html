@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Akun TikTok{% endblock %}
+{% block body %}
+<div class="top">
+  <div>
+    <h1>Akun TikTok</h1>
+    <p>Hubungkan akun affiliate Anda. Video dibagi rata ke akun yang aktif.</p>
+  </div>
+  {% if ready %}<a class="btn pri" href="{{ url_for('account_connect') }}">+ Hubungkan akun TikTok</a>
+  {% else %}<a class="btn" href="{{ url_for('settings') }}">Isi kunci TikTok dulu →</a>{% endif %}
+</div>
+
+{% if redirect_uri %}
+<div class="note info" style="margin-bottom:16px">Daftarkan Redirect URI ini di TikTok for Developers → aplikasi Anda → Login Kit:<br><code>{{ redirect_uri }}</code></div>
+{% endif %}
+
+<div class="card">
+  <table class="tbl cards">
+    <thead><tr><th>Akun</th><th>Video terkirim</th><th>Token berlaku sampai</th><th>Batas per hari</th><th>Aktif</th><th></th></tr></thead>
+    <tbody>
+    {% for a in accounts %}
+    <tr>
+      <td class="full"><div class="acc">{% if a.avatar %}<img class="avatar" src="{{ a.avatar }}" referrerpolicy="no-referrer" alt="">{% else %}<span class="avatar"></span>{% endif %}<div><b>@{{ a.username or '-' }}</b><br><small>{{ a.display_name or '' }}</small></div></div></td>
+      <td data-l="Terkirim:">{{ a.sent }}</td>
+      <td data-l="Login berlaku s/d:">{{ local(a.refresh_expires_at, '%d %b %Y') }}</td>
+      <td colspan="3" class="full">
+        <form method="post" action="{{ url_for('account_update', aid=a.id) }}" class="row">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="number" name="daily_limit" min="1" max="25" value="{{ a.daily_limit }}" style="width:80px">
+          <label class="check" style="margin:0"><input type="checkbox" name="active" {{ 'checked' if a.active }}> Aktif</label>
+          <button class="btn sm">Simpan</button>
+          <button class="btn sm danger" name="delete" value="1" onclick="return confirm('Putuskan akun ini?')">Putuskan</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="empty full">Belum ada akun terhubung.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <div class="card-h"><h2>Berapa akun untuk 50 video/hari?</h2></div>
+  <div class="card-b" style="color:var(--ink-2)">
+    <p style="margin-top:0">TikTok membatasi kiriman lewat API sekitar <b>15 video per akun per hari</b> (batas ini bisa berbeda tiap akun). Untuk 50 video/hari butuh minimal <b>4 akun</b>, masing-masing 12–13 video.</p>
+    <p style="margin-bottom:0">Saran: mulai 5–8 video per akun di minggu pertama, lalu naikkan pelan-pelan. Akun yang tiba-tiba posting banyak video materi yang sama dengan affiliate lain cenderung jangkauannya kecil.</p>
+  </div>
+</div>
+{% endblock %}

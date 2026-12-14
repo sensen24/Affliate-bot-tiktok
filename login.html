@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Masuk · AffiliatePro</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="login">
+  <form class="card" method="post">
+    <div class="brand" style="color:var(--ink);padding:0 0 18px"><span class="brand-mark">◆</span>AffiliatePro</div>
+    <h1 style="font-size:20px">Masuk ke panel</h1>
+    <p class="muted" style="margin:4px 0 18px">Riset produk & antrean video TikTok affiliate.</p>
+    {% with msgs = get_flashed_messages(with_categories=true) %}{% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}{% endwith %}
+    <div class="field"><label>Kata sandi</label><input type="password" name="password" autofocus required></div>
+    <button class="btn pri" style="width:100%">Masuk</button>
+    {% if default_pw %}<p class="note" style="margin-top:14px">Kata sandi bawaan <b>admin123</b>. Ganti lewat variabel <code>ADMIN_PASSWORD</code> di Railway.</p>{% endif %}
+  </form>
+</div>
+</body>
+</html>

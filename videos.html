@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block title %}Antrean Video{% endblock %}
+{% block body %}
+{% set pre = request.args.get('product', '')|string %}
+<div class="top">
+  <div>
+    <h1>Antrean Video</h1>
+    <p>Upload video materi dari penjual, tautkan produknya, lalu jadwalkan otomatis.</p>
+  </div>
+  <form method="post" action="{{ url_for('videos_schedule') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn pri" {{ 'disabled' if not counts.get('baru') }}>⚡ Jadwalkan {{ counts.get('baru', 0) }} video baru</button>
+  </form>
+</div>
+
+{% if mode == 'inbox' %}
+<div class="note info" style="margin-bottom:16px">Video dikirim ke <b>inbox TikTok sebagai draf</b>. Buka notifikasi draf di aplikasi, pasang keranjang kuning (Tambah link → Produk), lalu Post. Nama & link produk dikirim ke Telegram Anda tiap draf masuk.</div>
+{% endif %}
+
+<div class="card" style="margin-bottom:16px">
+  <div class="card-h"><h2>Tambah video</h2><small>MP4/MOV/WEBM · bisa pilih banyak sekaligus</small></div>
+  <form class="card-b" id="upForm" enctype="multipart/form-data">
+    <div class="form2">
+      <div class="field">
+        <label>Produk affiliate</label>
+        <select name="product_ref" id="prodSel">
+          <option value="">— Pilih dari hasil riset —</option>
+          {% for p in products %}<option value="{{ p.id }}" data-name="{{ p.name }}" data-url="{{ p.url or '' }}" {{ 'selected' if pre == p.id|string }}>{{ p.name[:70] }} · {{ p.a.label }}</option>{% endfor %}
+        </select>
+        <div class="hint">Atau isi nama & link manual di bawah.</div>
+      </div>
+      <div class="field">
+        <label>Akun TikTok</label>
+        <select name="account_id">
+          <option value="">Otomatis (dibagi rata ke semua akun)</option>
+          {% for a in accounts %}<option value="{{ a.id }}">@{{ a.username or a.display_name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field"><label>Nama produk (untuk pengingat keranjang)</label><input name="product_name" id="pName"></div>
+      <div class="field"><label>Link produk</label><input name="product_link" id="pLink" placeholder="https://..."></div>
+    </div>
+    <div class="field">
+      <label>Caption</label>
+      <textarea name="caption" maxlength="2200" placeholder="Hook singkat + ajakan cek keranjang kuning + #hashtag"></textarea>
+      <div class="hint">Caption sama untuk semua video di kiriman ini. Bisa diubah per video nanti. Tips: variasikan caption antarvideo supaya tidak dianggap duplikat.</div>
+    </div>
+    <label class="drop" id="drop">
+      <input type="file" name="files" id="files" accept="video/mp4,video/quicktime,video/webm" multiple hidden>
+      <strong>Tarik video ke sini atau ketuk untuk memilih</strong>
+      <small>Video materi dari Affiliate Center → produk → Materi/Konten. Simpan dulu ke HP/PC, lalu upload di sini.</small>
+    </label>
+    <div class="qlist" id="qlist"></div>
+    <div class="row" style="margin-top:12px"><button class="btn dark" id="upBtn" type="submit" disabled>Upload ke antrean</button><small id="upInfo"></small></div>
+  </form>
+</div>
+
+<form class="card" method="post" action="{{ url_for('videos_action') }}" id="listForm">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="card-h">
+    <div class="tabs">
+      <a class="chip {{ 'on' if not status }}" href="{{ url_for('videos') }}">Semua</a>
+      {% for k, lab in STATUS_LABEL.items() %}{% if counts.get(k) %}<a class="chip {{ 'on' if status == k }}" href="{{ url_for('videos', status=k) }}">{{ lab.split(' (')[0] }} · {{ counts[k] }}</a>{% endif %}{% endfor %}
+    </div>
+    <label class="check"><input type="checkbox" id="all"> Pilih semua</label>
+  </div>
+  <div class="scroll">
+  <table class="tbl cards">
+    <thead><tr><th></th><th>Video</th><th>Produk</th><th>Akun</th><th>Jadwal (WIB)</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for v in videos %}
+    <tr>
+      <td><input type="checkbox" name="ids" value="{{ v.id }}" class="pick" style="width:18px;height:18px"></td>
+      <td class="full" style="max-width:260px"><div class="ellipsis" style="font-weight:650">{{ v.original_name }}</div><small class="ellipsis" style="display:block">{{ (v.caption or 'Tanpa caption')[:80] }}</small></td>
+      <td class="full" style="max-width:240px"><div class="ellipsis">🛒 {{ v.product_name or '–' }}</div></td>
+      <td data-l="Akun:">{{ '@' ~ v.username if v.username else 'otomatis' }}</td>
+      <td data-l="Jadwal:">{{ local(v.scheduled_at) }}</td>
+      <td class="full"><span class="badge st-{{ v.status }}"><span class="dot"></span>{{ STATUS_LABEL[v.status] }}</span>{% if v.error %}<br><small style="color:var(--bad)">{{ v.error[:120] }}</small>{% endif %}</td>
+      <td><button type="button" class="btn sm" onclick='editVideo({{ v.id }}, {{ v.filename|tojson }}, {{ (v.caption or "")|tojson }}, {{ (v.product_name or "")|tojson }}, {{ (v.product_link or "")|tojson }}, {{ v.account_id or "null" }})'>Ubah</button></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="empty full">Antrean kosong. Upload video di atas.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="sticky-actions" id="bulk">
+    <b id="nSel">0</b> dipilih
+    <button class="btn sm pri" formaction="{{ url_for('videos_schedule') }}">Jadwalkan</button>
+    <button class="btn sm" name="action" value="sekarang">Upload sekarang</button>
+    <button class="btn sm" name="action" value="selesai">Tandai sudah post</button>
+    <button class="btn sm" name="action" value="batal">Batalkan jadwal</button>
+    <button class="btn sm danger" name="action" value="hapus" onclick="return confirm('Hapus video terpilih?')">Hapus</button>
+  </div>
+</form>
+
+<dialog id="dlg">
+  <form method="post" id="dlgForm" class="card-b">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="row" style="justify-content:space-between;margin-bottom:12px"><h2>Ubah video</h2><button type="button" class="btn sm ghost" onclick="dlg.close()">✕</button></div>
+    <video class="preview" id="dlgVid" controls preload="metadata"></video>
+    <div class="field" style="margin-top:12px"><label>Caption</label><textarea name="caption" id="dCap" maxlength="2200"></textarea></div>
+    <div class="form2">
+      <div class="field"><label>Nama produk</label><input name="product_name" id="dName"></div>
+      <div class="field"><label>Link produk</label><input name="product_link" id="dLink"></div>
+    </div>
+    <div class="field"><label>Akun</label><select name="account_id" id="dAcc"><option value="">Tidak diubah</option>{% for a in accounts %}<option value="{{ a.id }}">@{{ a.username or a.display_name }}</option>{% endfor %}</select></div>
+    <button class="btn pri">Simpan</button>
+  </form>
+</dialog>
+{% endblock %}
+
+{% block scripts %}<script>
+const csrf = document.querySelector('meta[name=csrf]').content;
+const prodSel = document.getElementById('prodSel'), pName = document.getElementById('pName'), pLink = document.getElementById('pLink');
+function syncProd() { const o = prodSel.selectedOptions[0]; if (o && o.value) { pName.value = o.dataset.name; pLink.value = o.dataset.url; } }
+prodSel.addEventListener('change', syncProd); syncProd();
+
+const files = document.getElementById('files'), drop = document.getElementById('drop'), qlist = document.getElementById('qlist');
+const upBtn = document.getElementById('upBtn'), upInfo = document.getElementById('upInfo');
+let picked = [];
+function render() {
+  qlist.innerHTML = picked.map((f, i) => `<div class="qitem"><div style="flex:1;min-width:0"><div class="ellipsis">${f.name}</div><div class="bar"><i id="b${i}"></i></div></div><small>${(f.size/1048576).toFixed(1)} MB</small></div>`).join('');
+  upBtn.disabled = !picked.length; upBtn.textContent = picked.length ? `Upload ${picked.length} video ke antrean` : 'Upload ke antrean';
+}
+files.addEventListener('change', () => { picked = [...files.files]; render(); });
+['dragover','dragenter'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('hover'); }));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('hover'); }));
+drop.addEventListener('drop', e => { picked = [...e.dataTransfer.files].filter(f => /video|\.(mp4|mov|webm)$/i.test(f.type + f.name)); render(); });
+
+function sendOne(f, i, form) {
+  return new Promise((res, rej) => {
+    const fd = new FormData(form); fd.delete('files'); fd.append('files', f); fd.append('csrf', csrf);
+    const x = new XMLHttpRequest(); x.open('POST', '{{ url_for("videos_upload") }}');
+    x.setRequestHeader('X-Requested-With', 'fetch'); x.setRequestHeader('X-CSRF', csrf);
+    x.upload.onprogress = e => { if (e.lengthComputable) document.getElementById('b' + i).style.width = (e.loaded / e.total * 100) + '%'; };
+    x.onload = () => x.status === 200 ? res() : rej(x.status); x.onerror = rej; x.send(fd);
+  });
+}
+document.getElementById('upForm').addEventListener('submit', async e => {
+  e.preventDefault(); upBtn.disabled = true; let ok = 0;
+  for (let i = 0; i < picked.length; i++) {
+    upInfo.textContent = `Mengunggah ${i + 1}/${picked.length}…`;
+    try { await sendOne(picked[i], i, e.target); ok++; } catch (err) { document.getElementById('b' + i).style.background = 'var(--bad)'; }
+  }
+  upInfo.textContent = `${ok} video masuk antrean.`; setTimeout(() => location.href = '{{ url_for("videos") }}', 700);
+});
+
+const picks = [...document.querySelectorAll('.pick')], bulk = document.getElementById('bulk'), nSel = document.getElementById('nSel');
+function upd() { const n = picks.filter(p => p.checked).length; nSel.textContent = n; bulk.classList.toggle('show', n > 0); }
+picks.forEach(p => p.addEventListener('change', upd));
+document.getElementById('all').addEventListener('change', e => { picks.forEach(p => p.checked = e.target.checked); upd(); });
+
+const dlg = document.getElementById('dlg');
+function editVideo(id, file, cap, name, link, acc) {
+  document.getElementById('dlgForm').action = `/video/${id}/ubah`;
+  document.getElementById('dlgVid').src = `/video/file/${file}`;
+  dCap.value = cap; dName.value = name; dLink.value = link; dAcc.value = acc || '';
+  dlg.showModal();
+}
+dlg.addEventListener('close', () => { const v = document.getElementById('dlgVid'); v.pause(); v.removeAttribute('src'); });
+</script>{% endblock %}

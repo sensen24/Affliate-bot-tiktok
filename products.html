@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% from "_macros.html" import laku, iklan, score, spark %}
+{% block title %}Riset Produk{% endblock %}
+{% block body %}
+<div class="top">
+  <div>
+    <h1>Riset Produk</h1>
+    <p>Cari produk affiliate, lihat seberapa laku, dan apakah penjualnya pasang iklan.</p>
+  </div>
+  <form method="post" action="{{ url_for('products_refresh') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn" {{ 'disabled' if not has_apify }} title="Ambil ulang data agar penjualan per hari terhitung">↻ Perbarui semua data</button>
+  </form>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <div class="card-b">
+    <form method="post" action="{{ url_for('products_search') }}" class="row" id="searchForm">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input class="grow" name="keyword" placeholder="Kata kunci produk, mis. serum wajah, kipas portable, gamis" required>
+      <button class="btn pri" {{ 'disabled' if not has_apify }}>Cari di TikTok Shop</button>
+    </form>
+    {% if not has_apify %}<p class="note" style="margin:12px 0 0">Isi <a href="{{ url_for('settings') }}">token Apify</a> dulu untuk mencari produk otomatis. Anda juga bisa menambah produk manual di bawah.</p>{% endif %}
+    {% if keywords %}<div class="chips" style="margin-top:12px">{% for k in keywords %}<a class="chip {{ 'on' if q == k }}" href="{{ url_for('products', q=k) }}">{{ k }}</a>{% endfor %}</div>{% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-h">
+    <div class="tabs">
+      {% for val, lab in [('', 'Semua'), ('ya', 'Pakai iklan'), ('tidak', 'Tanpa iklan'), ('belum', 'Belum dicek')] %}
+      <a class="chip {{ 'on' if iklan == val and not fav }}" href="{{ url_for('products', q=q, sort=sort, iklan=val) }}">{{ lab }}</a>
+      {% endfor %}
+      <a class="chip {{ 'on' if fav }}" href="{{ url_for('products', q=q, sort=sort, fav=1) }}">★ Favorit</a>
+    </div>
+    <form class="row" method="get">
+      <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="iklan" value="{{ iklan }}">
+      <select name="sort" onchange="this.form.submit()" style="width:auto">
+        {% for val, lab in [('score','Skor rekomendasi'),('laku','Paling laku / hari'),('terjual','Total terjual'),('komisi','Komisi tertinggi'),('baru','Terbaru')] %}
+        <option value="{{ val }}" {{ 'selected' if sort == val }}>{{ lab }}</option>{% endfor %}
+      </select>
+    </form>
+  </div>
+  <div class="scroll">
+  <table class="tbl cards">
+    <thead><tr><th>Produk</th><th>Skor</th><th>Status laku</th><th class="num">Terjual/hari</th><th class="num">Total terjual</th><th>Tren</th><th class="num">Harga</th><th class="num">Komisi</th><th class="num">Kreator</th><th>Iklan</th><th></th></tr></thead>
+    <tbody>
+    {% for p in products %}
+    <tr>
+      <td class="full">
+        <div class="prod">
+          {% if p.image %}<img class="thumb" src="{{ p.image }}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'" alt="">{% else %}<span class="thumb">🛍</span>{% endif %}
+          <div style="min-width:0">
+            <a class="prod-name" href="{{ url_for('product_detail', pid=p.id) }}">{% if p.favorite %}★ {% endif %}{{ p.name }}</a>
+            <small>{{ p.shop_name or 'Toko tidak diketahui' }}{% if p.rating %} · ⭐ {{ '%.1f'|format(p.rating) }}{% endif %}</small>
+          </div>
+        </div>
+      </td>
+      <td>{{ score(p.a.score) }}</td>
+      <td>{{ laku(p.a) }}</td>
+      <td class="num" data-l="Per hari:">{{ angka(p.a.per_day) if p.a.per_day is not none else '–' }}</td>
+      <td class="num" data-l="Terjual:">{{ angka(p.sold) }}</td>
+      <td class="hide-m">{{ spark(p) }}{% if p.a.trend %}<br><small>{{ p.a.trend }}</small>{% endif %}</td>
+      <td class="num" data-l="Harga:">{{ rupiah(p.price) }}</td>
+      <td class="num" data-l="Komisi:">{{ ('%.0f'|format(p.commission) ~ '%') if p.commission is not none else '–' }}</td>
+      <td class="num hide-m">{{ angka(p.creators) }}</td>
+      <td>{{ iklan(p) }}</td>
+      <td class="full"><a class="btn sm" href="{{ url_for('videos', product=p.id) }}">+ Video</a></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="11" class="empty full">Belum ada produk. Cari kata kunci di atas atau tambah manual.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<details class="card" style="margin-top:16px">
+  <summary class="card-b">+ Tambah produk manual (tanpa Apify)</summary>
+  <form class="card-b form2" method="post" action="{{ url_for('products_add') }}" style="padding-top:0">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field"><label>Nama produk</label><input name="name" required></div>
+    <div class="field"><label>Link produk</label><input name="url" placeholder="https://www.tiktok.com/view/product/..."></div>
+    <div class="field"><label>Harga (Rp)</label><input name="price" inputmode="numeric"></div>
+    <div class="field"><label>Jumlah terjual</label><input name="sold" placeholder="mis. 12,5rb"></div>
+    <div class="field"><label>Komisi (%)</label><input name="commission" inputmode="decimal"></div>
+    <div class="field"><label>Nama toko</label><input name="shop_name"></div>
+    <div><button class="btn dark">Simpan produk</button></div>
+  </form>
+</details>
+
+<p class="muted" style="font-size:12.5px;margin-top:14px">Label bertanda * masih perkiraan dari total terjual. Setelah data diperbarui minimal 2 kali dengan jeda ≥12 jam, panel menghitung penjualan per hari yang sebenarnya.</p>
+{% endblock %}
+{% block scripts %}<script>
+document.getElementById('searchForm')?.addEventListener('submit', e => {
+  const b = e.target.querySelector('button'); b.disabled = true; b.textContent = 'Mencari… (bisa 1–3 menit)';
+});
+</script>{% endblock %}
