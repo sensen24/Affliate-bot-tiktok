@@ -75,14 +75,31 @@
   </div>
 
   <div class="card">
-    <div class="card-h"><h2>Notifikasi Telegram</h2></div>
+    <div class="card-h"><div><h2>Bot Telegram</h2><small>Notifikasi + baca rekomendasi produk dari chat: /menu, /top, /gmv, /naik, /iklan, /favorit, /cari kata, /status</small></div></div>
     <div class="card-b form2">
       {{ inp('telegram_bot_token', 'Token bot (dari @BotFather)', type='password') }}
-      {{ inp('telegram_chat_id', 'Chat ID Anda', 'Kirim pesan ke bot Anda, lalu cek ID lewat @userinfobot.') }}
+      {{ inp('telegram_chat_id', 'Chat ID Anda', 'Belum tahu? Simpan token dulu, lalu kirim pesan apa saja ke bot Anda. Bot akan membalas dengan Chat ID Anda.') }}
     </div>
   </div>
 
   <div class="row"><button class="btn pri">Simpan pengaturan</button></div>
 </form>
+<div class="card" style="margin-top:16px">
+  <div class="card-h"><h2>Verifikasi URL TikTok & halaman legal</h2></div>
+  <div class="card-b">
+    <div class="kv" style="margin-bottom:14px">
+      <span>Terms of Service URL</span><b><code>{{ host }}/terms</code></b>
+      <span>Privacy Policy URL</span><b><code>{{ host }}/privacy</code></b>
+      <span>Redirect URI</span><b><code>{{ host }}/tiktok/callback</code></b>
+    </div>
+    <form method="post" action="{{ url_for('upload_verify') }}" enctype="multipart/form-data" class="row">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="file" name="file" accept=".txt,text/plain" class="grow" required>
+      <button class="btn dark">Pasang file verifikasi</button>
+    </form>
+    <p class="hint muted" style="font-size:12.5px;margin:8px 0 0">Di TikTok Developer: URL properties → Add URL → pilih <b>URL prefix</b> → isi <code>{{ host }}/</code> → download file .txt → upload di sini → kembali ke TikTok dan tekan <b>Verify</b>.</p>
+    {% if verifs %}<p style="font-size:13px;margin:10px 0 0">Terpasang: {% for v in verifs %}<a href="/{{ v }}" target="_blank">{{ v }}</a> {% endfor %}</p>{% endif %}
+  </div>
+</div>
 <form method="post" action="{{ url_for('test_telegram') }}" style="margin-top:10px"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">Kirim tes Telegram</button></form>
 {% endblock %}

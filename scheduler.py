@@ -24,10 +24,9 @@ def notify(text):
     chat = db.get_setting("telegram_chat_id")
     if not token or not chat:
         return
+    import telebot
     try:
-        data = urllib.parse.urlencode({"chat_id": chat, "text": text,
-                                       "disable_web_page_preview": "true"}).encode()
-        urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", data, timeout=15)
+        telebot.send(telebot.esc(text))
     except Exception as e:  # notifikasi gagal tidak boleh menghentikan upload
         db.log("warn", f"Telegram gagal: {e}")
 
@@ -227,6 +226,8 @@ def auto_refresh():
         except Exception as e:
             db.log("error", f"Auto refresh @{n}: {e}")
     notify(f"📊 Data harian diperbarui: {done} produk, {ads} iklan aktif, {nc} afiliator.\nCek halaman Rekomendasi untuk produk yang naik.")
+    import telebot
+    telebot.daily_digest()
 
 
 def _loop():

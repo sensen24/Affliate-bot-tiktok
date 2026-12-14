@@ -68,7 +68,10 @@ def _check(payload):
 # ---------- OAuth ----------
 
 def redirect_uri():
-    return db.get_setting("base_url").rstrip("/") + "/tiktok/callback"
+    base = db.get_setting("base_url").strip().rstrip("/")
+    if base.startswith("http://") and "localhost" not in base:
+        base = "https://" + base[len("http://"):]
+    return base + "/tiktok/callback"
 
 
 def auth_url(state):

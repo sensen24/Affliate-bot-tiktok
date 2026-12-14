@@ -142,7 +142,7 @@ def _product_rows(where="1=1", args=(), sort="score"):
         for r in c.execute("SELECT product_ref, sold, taken_at FROM snapshots ORDER BY taken_at"):
             snaps.setdefault(r["product_ref"], []).append(dict(r))
         ads_by = {}
-        for r in c.execute("SELECT product_ref, objective, landing FROM ads WHERE product_ref IS NOT NULL "
+        for r in c.execute("SELECT product_ref, objective, landing, budget FROM ads WHERE product_ref IS NOT NULL "
                            "AND last_seen >= datetime('now', '-14 days')"):
             ads_by.setdefault(r["product_ref"], []).append(dict(r))
         vids_by = {r["product_ref"]: (r["ad"], r["n"]) for r in c.execute(
@@ -709,6 +709,15 @@ def settings():
                 v = "1" if request.form.get(k) else "0"
             if k in SECRET_KEYS and v == "••••••••":
                 continue
+            if k == "base_url" and v:
+                v = v.rstrip("/")
+                if v.startswith("http://") and "localhost" not in v and "127.0.0.1" not in v:
+                    v = "https://" + v[len("http://"):]
+                elif not v.startswith("http"):
+                    v = "https://" + v
+            if k in ("telegram_bot_token", "telegram_chat_id", "apify_token",
+                     "tiktok_client_key", "tiktok_client_secret"):
+                v = v.replace(" ", "")
             db.set_setting(k, v)
         flash("Pengaturan disimpan.", "ok")
         return redirect(url_for("settings"))
@@ -717,15 +726,59 @@ def settings():
     env_locked = {k for k in SETTING_KEYS if os.environ.get(k.upper())}
     if not values["base_url"]:
         masked["base_url_hint"] = request.host_url.rstrip("/")
-    return render_template("settings.html", s=masked, env_locked=env_locked)
+    with db.db() as c:
+        verifs = [r["key"][7:] for r in c.execute("SELECT key FROM settings WHERE key LIKE 'verify:%'")]
+    return render_template("settings.html", s=masked, env_locked=env_locked, verifs=verifs,
+                           host=request.host_url.rstrip("/"))
 
 
 @app.route("/pengaturan/tes-telegram", methods=["POST"])
 @login_required
 def test_telegram():
-    scheduler.notify("✅ Tes notifikasi AffiliatePro berhasil.")
-    flash("Pesan tes dikirim (cek Telegram Anda).", "ok")
+    import telebot
+    try:
+        telebot.send("✅ Tes notifikasi AffiliatePro berhasil.\nKetik /menu untuk melihat rekomendasi produk.")
+        flash("Pesan tes terkirim. Cek Telegram Anda.", "ok")
+    except Exception as e:
+        flash(f"Telegram gagal: {e}", "error")
     return redirect(url_for("settings"))
+
+
+# ---------- Halaman publik: verifikasi TikTok, Terms, Privacy ----------
+
+@app.route("/<name>.txt")
+def verify_file(name):
+    """Sajikan file verifikasi URL dari TikTok for Developers (mis. tiktokXXXX.txt)."""
+    content = db.get_setting(f"verify:{name}.txt")
+    if not content:
+        abort(404)
+    return content, 200, {"Content-Type": "text/plain; charset=utf-8"}
+
+
+@app.route("/pengaturan/verifikasi", methods=["POST"])
+@login_required
+def upload_verify():
+    f = request.files.get("file")
+    if not f or not (f.filename or "").lower().endswith(".txt"):
+        flash("Pilih file .txt verifikasi dari TikTok.", "error")
+        return redirect(url_for("settings"))
+    name = os.path.basename(f.filename)
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+\.txt", name):
+        flash("Nama file verifikasi tidak valid.", "error")
+        return redirect(url_for("settings"))
+    db.set_setting(f"verify:{name}", f.read(4096).decode("utf-8", "ignore").strip())
+    flash(f"File verifikasi terpasang di {request.host_url}{name} — sekarang tekan Verify di TikTok.", "ok")
+    return redirect(url_for("settings"))
+
+
+@app.route("/terms")
+def terms():
+    return render_template("legal.html", kind="terms")
+
+
+@app.route("/privacy")
+def privacy():
+    return render_template("legal.html", kind="privacy")
 
 
 @app.route("/health")
@@ -734,6 +787,8 @@ def health():
 
 
 scheduler.start()
+import telebot  # noqa: E402
+telebot.start()
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8080)), debug=False)
